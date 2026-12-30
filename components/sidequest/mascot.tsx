@@ -2,44 +2,68 @@ import type { Mood } from '@/lib/sidequest/store'
 import { cn } from '@/lib/utils'
 
 interface MascotProps {
-  variant?: 'crown' | 'peek' | 'cheer'
+  /** face = avatar crop, peek = crown + wave, cheer = crown + both arms up */
+  variant?: 'face' | 'peek' | 'crown' | 'cheer'
   className?: string
 }
 
 /**
- * Original SideQuest doodle mascot: a round little guy wearing a lime crown
- * and sunglasses. Drawn with theme tokens so it adapts to light and dark.
+ * The SideQuest doodle guy: a round white gremlin in chunky sunglasses with a
+ * lime crown. One drawing, four crops, all theme tokens so it sits on cream,
+ * lime, lavender, or ink without a stroke going missing.
  */
 export function Mascot({ variant = 'crown', className }: MascotProps) {
-  const arms =
-    variant === 'cheer'
-      ? 'M22 70 L8 54 M98 70 L112 54'
-      : variant === 'peek'
-        ? 'M26 96 Q10 92 6 78'
-        : 'M26 96 Q14 98 10 88'
+  const face = variant === 'face'
+  const crown = variant !== 'face'
+  const armsUp = variant === 'cheer'
+  const wave = variant === 'peek' || variant === 'crown'
+
   return (
     <svg
-      viewBox="0 0 120 120"
+      viewBox={face ? '12 30 96 90' : '0 0 128 124'}
       role="img"
-      aria-label="SideQuest mascot: a round doodle character in a crown and sunglasses"
+      aria-label="SideQuest mascot: a round doodle character in sunglasses"
       className={cn('overflow-visible', className)}
       fill="none"
     >
-      <path d="M28 58 L18 34 L38 44 L48 24 L58 42 L70 22 L78 44 L98 34 L90 60 Z" fill="var(--primary)" stroke="var(--card-line)" strokeWidth="4" strokeLinejoin="round" />
+      {crown ? (
+        <path
+          d="M37 36 L29 10 L48 21 L60 2 L72 21 L91 10 L83 36 Z"
+          fill="var(--lime)"
+          stroke="var(--card-line)"
+          strokeWidth="4.5"
+          strokeLinejoin="round"
+        />
+      ) : null}
+
+      {/* head */}
       <path
-        d="M22 74 C22 50 42 40 60 40 C82 40 100 54 100 76 C100 98 82 110 60 110 C38 110 22 98 22 74 Z"
-        fill="var(--lavender)"
+        d="M20 71 C20 46 38 34 61 34 C85 34 104 47 104 71 C104 97 85 112 61 112 C37 112 20 97 20 71 Z"
+        fill="var(--card)"
         stroke="var(--card-line)"
-        strokeWidth="4"
+        strokeWidth="4.5"
       />
-      <path d={arms} stroke="var(--card-line)" strokeWidth="4" strokeLinecap="round" />
-      <rect x="34" y="62" width="22" height="15" rx="5" fill="var(--card-line)" />
-      <rect x="64" y="62" width="22" height="15" rx="5" fill="var(--card-line)" />
-      <path d="M56 68 H64" stroke="var(--card-line)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M32 61 L26 64 M88 61 L94 64" stroke="var(--card-line)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M50 89 Q60 96 70 89" stroke="var(--card-line)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M106 22 L108 28 L114 30 L108 32 L106 38 L104 32 L98 30 L104 28 Z" fill="var(--primary)" stroke="var(--card-line)" strokeWidth="2.5" strokeLinejoin="round" />
-      <path d="M12 44 L13.5 48 L17.5 49.5 L13.5 51 L12 55 L10.5 51 L6.5 49.5 L10.5 48 Z" fill="var(--coral)" stroke="var(--card-line)" strokeWidth="2.5" strokeLinejoin="round" />
+
+      {/* arms */}
+      {armsUp ? (
+        <>
+          <path d="M24 82 Q 10 78 5 62" stroke="var(--card-line)" strokeWidth="4.5" strokeLinecap="round" />
+          <path d="M99 82 Q 113 78 118 62" stroke="var(--card-line)" strokeWidth="4.5" strokeLinecap="round" />
+        </>
+      ) : wave ? (
+        <path d="M100 80 Q 112 76 118 64" stroke="var(--card-line)" strokeWidth="4.5" strokeLinecap="round" />
+      ) : null}
+
+      {/* sunglasses */}
+      <rect x="30" y="58" width="26" height="18" rx="8" fill="var(--card-line)" />
+      <rect x="67" y="57" width="26" height="18" rx="8" fill="var(--card-line)" />
+      <path d="M56 66 H67" stroke="var(--card-line)" strokeWidth="4.5" strokeLinecap="round" />
+      <path d="M27 60 L22 57 M95 59 L100 56" stroke="var(--card-line)" strokeWidth="4.5" strokeLinecap="round" />
+      <path d="M37 64 L43 64" stroke="var(--card)" strokeWidth="3" strokeLinecap="round" />
+      <path d="M74 63 L80 63" stroke="var(--card)" strokeWidth="3" strokeLinecap="round" />
+
+      {/* mouth */}
+      <path d="M52 90 Q 61 97 70 90" stroke="var(--card-line)" strokeWidth="4.5" strokeLinecap="round" />
     </svg>
   )
 }
@@ -50,14 +74,14 @@ interface MoodFaceProps {
   className?: string
 }
 
-/** Simple line-art mood faces. Always paired with a visible text label. */
+/** Four line-art mood faces. Always paired with a visible text label. */
 export function MoodFace({ mood, active = false, className }: MoodFaceProps) {
   const stroke = active ? 'var(--primary-foreground)' : 'currentColor'
   return (
     <svg
       viewBox="0 0 40 40"
       aria-hidden="true"
-      className={cn('size-7', className)}
+      className={cn('size-8', className)}
       fill="none"
       stroke={stroke}
       strokeWidth="2.6"
@@ -67,25 +91,24 @@ export function MoodFace({ mood, active = false, className }: MoodFaceProps) {
       <circle cx="20" cy="20" r="15.5" />
       {mood === 'great' ? (
         <>
-          <rect x="9.5" y="16" width="9" height="6" rx="2" fill={stroke} stroke="none" />
-          <rect x="21.5" y="16" width="9" height="6" rx="2" fill={stroke} stroke="none" />
-          <path d="M18.5 19 H21.5" />
-          <path d="M14 28 Q20 32 26 28" />
+          <path d="M12.5 17.5 Q 15 14.5 17.5 17.5" />
+          <path d="M22.5 17.5 Q 25 14.5 27.5 17.5" />
+          <path d="M13.5 24 Q 20 31 26.5 24 Z" fill={stroke} />
         </>
       ) : mood === 'good' ? (
         <>
-          <path d="M14.5 17 V18.6 M25.5 17 V18.6" />
-          <path d="M14 27 Q20 31.5 26 27" />
+          <path d="M14.5 17 V19.5 M25.5 17 V19.5" />
+          <path d="M14 25.5 Q 20 30.5 26 25.5" />
         </>
       ) : mood === 'meh' ? (
         <>
-          <path d="M14.5 17 V18.6 M25.5 17 V18.6" />
-          <path d="M15.5 28 H24.5" />
+          <path d="M14.5 17 V19.5 M25.5 17 V19.5" />
+          <path d="M15.5 27 H24.5" />
         </>
       ) : (
         <>
-          <path d="M14.5 17 V18.6 M25.5 17 V18.6" />
-          <path d="M14.5 30 Q20 25 25.5 30" />
+          <path d="M14.5 17 V19.5 M25.5 17 V19.5" />
+          <path d="M14.5 29.5 Q 20 24 25.5 29.5" />
         </>
       )}
     </svg>

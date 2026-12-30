@@ -10,29 +10,31 @@ import {
   type ReactNode,
 } from 'react'
 
+import { DOMAIN_MAP, templateById, type DomainId, type QuestIcon, type QuestTone } from './library'
 import {
-  LIBRARY_QUESTS,
-  libraryQuestById,
-  userQuestTone,
-  type Quest,
-  type QuestDomain,
-  type QuestIcon,
-  type QuestTone,
-} from './library'
+  EMPTY_ANSWERS,
+  addDays,
+  arcTitleFor,
+  dailyQuestCount,
+  generateDailyQuests,
+  generatePlan,
+  localDateKey,
+  startOfWeek,
+  type DailyQuest,
+  type OnboardingAnswers,
+} from './plan'
 
-export const STATE_STORAGE_KEY = 'sidequest.state.v2'
-export const THEME_STORAGE_KEY = 'sidequest.theme'
+export const STATE_STORAGE_KEY = 'sidequest.state.v3'
 
 /* ------------------------------------------------------------------ */
-/* XP rules — documented and idempotent per qualifying source event    */
+/* XP rules — derived from stored records, so they can never drift     */
 /* ------------------------------------------------------------------ */
 
 export const XP_RULES = {
   quest: 10,
-  arcItem: 10,
+  milestone: 15,
   habit: 3,
   focus: 5,
-  milestone: 15,
   reflection: 5,
 } as const
 
@@ -49,13 +51,7 @@ export function levelForXp(xp: number): number {
   return level
 }
 
-export function levelProgress(xp: number): {
-  level: number
-  current: number
-  needed: number
-  into: number
-  percent: number
-} {
+export function levelProgress(xp: number): { level: number; current: number; needed: number; into: number; percent: number } {
   const level = levelForXp(xp)
   const current = xpForLevel(level)
   const next = xpForLevel(level + 1)
@@ -65,75 +61,10 @@ export function levelProgress(xp: number): {
 }
 
 /* ------------------------------------------------------------------ */
-/* Date helpers (local time zone; instants stored as ISO UTC)          */
-/* ------------------------------------------------------------------ */
-
-export function localDateKey(value: Date | string): string {
-  const date = typeof value === 'string' ? new Date(value) : value
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-export function startOfWeek(value: Date): Date {
-  const date = new Date(value.getFullYear(), value.getMonth(), value.getDate())
-  const offset = (date.getDay() + 6) % 7
-  date.setDate(date.getDate() - offset)
-  return date
-}
-
-export function addDays(value: Date, days: number): Date {
-  const date = new Date(value)
-  date.setDate(date.getDate() + days)
-  return date
-}
-
-export function weekStartKey(value: Date): string {
-  return localDateKey(startOfWeek(value))
-}
-
-export function formatWeekRange(weekStart: Date): string {
-  const end = addDays(weekStart, 6)
-  const fmt = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-  return `${fmt(weekStart)} – ${fmt(end)}`
-}
-
-/* ------------------------------------------------------------------ */
 /* State shape                                                         */
 /* ------------------------------------------------------------------ */
 
 export type Mood = 'low' | 'meh' | 'good' | 'great'
-export type HabitCadence = 'daily' | 'weekdays'
-
-export interface ArcItem {
-  id: string
-  title: string
-  done: boolean
-  doneAt?: string
-}
-
-export interface UserQuest {
-  id: string
-  title: string
-  premise: string
-  domain: QuestDomain
-  effort: string
-  tone: QuestTone
-  icon: QuestIcon
-  status: 'idle' | 'active' | 'done'
-  completedAt?: string
-  saved?: boolean
-  createdAt: string
-}
-
-export interface Habit {
-  id: string
-  name: string
-  cadence: HabitCadence
-  completions: string[]
-  createdAt: string
-}
 
 export interface Milestone {
   id: string
@@ -144,10 +75,40 @@ export interface Milestone {
 
 export interface Goal {
   id: string
+  domain: DomainId
   title: string
-  domain: QuestDomain
   why: string
+  pinned?: boolean
+  source: 'plan' | 'user'
   milestones: Milestone[]
+  createdAt: string
+}
+
+export interface UserQuest {
+  id: string
+  title: string
+  premise: string
+  domain: DomainId
+  effort: string
+  tone: QuestTone
+  icon: QuestIcon
+  steps: string[]
+  saved?: boolean
+  createdAt: string
+}
+
+export interface ArcExtra {
+  id: string
+  title: string
+  createdAt: string
+}
+
+export interface Habit {
+  id: string
+  name: string
+  domain: DomainId
+  cadence: 'daily' | 'weekdays'
+  completions: string[]
   createdAt: string
 }
 
@@ -161,7 +122,7 @@ export interface Note {
 export interface MoneyEntry {
   id: string
   type: 'expense' | 'income'
-  /** Stored as a positive integer number of paise (minor units). */
+  /** Positive integer number of paise (minor units). */
   amountMinor: number
   category: string
   note: string
@@ -182,317 +143,47 @@ export interface FocusSession {
   qualifying: boolean
 }
 
-export interface XpEvent {
-  id: string
-  points: number
-  reason: string
-  sourceId: string
-  createdAt: string
-}
-
-export interface QuestProgress {
-  status: 'idle' | 'active' | 'done'
-  completedAt?: string
-  saved?: boolean
-}
-
 export interface SideQuestState {
-  version: 2
-  profile: { name: string; statusLabel: string }
-  quests: Record<string, QuestProgress>
-  userQuests: UserQuest[]
-  arc: { title: string; items: ArcItem[] }
-  habits: Habit[]
+  version: 3
+  onboarded: boolean
+  answers: OnboardingAnswers
   goals: Goal[]
+  /** quest id → ISO completion timestamp. Covers daily quests, arc extras and user quests. */
+  completions: Record<string, string>
+  userQuests: UserQuest[]
+  /** Saved template ids (daily quests) or user quest ids. */
+  saved: string[]
+  /** Custom "add to today's arc" items, keyed by dateKey. */
+  arcExtras: Record<string, ArcExtra[]>
+  habits: Habit[]
   notes: Note[]
   money: MoneyEntry[]
   events: CalendarEvent[]
   focusSessions: FocusSession[]
-  xpEvents: XpEvent[]
-  mood: Mood | null
-  energy: number | null
+  moods: Record<string, Mood>
+  energy: Record<string, number>
   recapBestMoments: Record<string, string>
 }
 
 export function createInitialState(): SideQuestState {
   return {
-    version: 2,
-    profile: { name: 'Amogh', statusLabel: 'trying' },
-    quests: {},
+    version: 3,
+    onboarded: false,
+    answers: { ...EMPTY_ANSWERS, domains: [] },
+    goals: [],
+    completions: {},
     userQuests: [],
-    arc: {
-      title: 'lock in arc',
-      items: [
-        { id: 'arc-com', title: 'physics — COM lecture', done: false },
-        { id: 'arc-math', title: 'math — straight lines (30 min)', done: false },
-        { id: 'arc-sat', title: 'SAT — reading practice (20 min)', done: false },
-      ],
-    },
-    habits: [
-      { id: 'habit-walk', name: '10-minute walk', cadence: 'daily', completions: [], createdAt: new Date(2026, 0, 1).toISOString() },
-      { id: 'habit-sleep', name: 'lights out before midnight', cadence: 'daily', completions: [], createdAt: new Date(2026, 0, 1).toISOString() },
-    ],
-    goals: [
-      {
-        id: 'goal-semester',
-        title: 'get through this semester without losing it',
-        domain: 'study',
-        why: 'because passing is nice and so is sleeping',
-        milestones: [
-          { id: 'ms-com', title: 'finish COM lecture notes', done: false },
-          { id: 'ms-lines', title: 'revise straight lines', done: false },
-          { id: 'ms-sat', title: 'one full SAT reading section', done: false },
-        ],
-        createdAt: new Date(2026, 0, 1).toISOString(),
-      },
-    ],
+    saved: [],
+    arcExtras: {},
+    habits: [],
     notes: [],
     money: [],
     events: [],
     focusSessions: [],
-    xpEvents: [],
-    mood: null,
-    energy: null,
+    moods: {},
+    energy: {},
     recapBestMoments: {},
   }
-}
-
-/* ------------------------------------------------------------------ */
-/* Derived metrics (always derived from stored records)                */
-/* ------------------------------------------------------------------ */
-
-export function computeXp(state: Pick<SideQuestState, 'xpEvents'>): number {
-  return state.xpEvents.reduce((total, event) => total + event.points, 0)
-}
-
-function questCompletionDates(state: SideQuestState): string[] {
-  const dates: string[] = []
-  for (const progress of Object.values(state.quests)) {
-    if (progress.status === 'done' && progress.completedAt) dates.push(progress.completedAt)
-  }
-  for (const quest of state.userQuests) {
-    if (quest.status === 'done' && quest.completedAt) dates.push(quest.completedAt)
-  }
-  for (const item of state.arc.items) {
-    if (item.done && item.doneAt) dates.push(item.doneAt)
-  }
-  return dates
-}
-
-export function completedQuestCount(state: SideQuestState): number {
-  return questCompletionDates(state).length
-}
-
-export function completedTodayCount(state: SideQuestState, now: Date = new Date()): number {
-  const today = localDateKey(now)
-  const quests = questCompletionDates(state).filter((value) => localDateKey(value) === today).length
-  const habits = state.habits.filter((habit) => habit.completions.includes(today)).length
-  return quests + habits
-}
-
-/** Consecutive local days with any qualifying completion, ending today or yesterday. */
-export function computeStreak(state: SideQuestState, now: Date = new Date()): number {
-  const days = new Set<string>()
-  for (const value of questCompletionDates(state)) days.add(localDateKey(value))
-  for (const habit of state.habits) for (const day of habit.completions) days.add(day)
-  for (const session of state.focusSessions) days.add(localDateKey(session.completedAt))
-  for (const goal of state.goals) {
-    for (const milestone of goal.milestones) {
-      if (milestone.done && milestone.doneAt) days.add(localDateKey(milestone.doneAt))
-    }
-  }
-
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  let cursor = days.has(localDateKey(today)) ? today : addDays(today, -1)
-  let streak = 0
-  while (days.has(localDateKey(cursor))) {
-    streak += 1
-    cursor = addDays(cursor, -1)
-  }
-  return streak
-}
-
-export function domainClears(state: SideQuestState): Record<QuestDomain, number> {
-  const clears: Record<QuestDomain, number> = {
-    study: 0,
-    money: 0,
-    body: 0,
-    creative: 0,
-    career: 0,
-    irl: 0,
-    chaos: 0,
-    home: 0,
-  }
-  for (const quest of LIBRARY_QUESTS) {
-    if (state.quests[quest.id]?.status === 'done') clears[quest.domain] += 1
-  }
-  for (const quest of state.userQuests) {
-    if (quest.status === 'done') clears[quest.domain] += 1
-  }
-  return clears
-}
-
-export interface BadgeDefinition {
-  id: string
-  label: string
-  condition: string
-  icon: QuestIcon
-  earned: (state: SideQuestState) => boolean
-}
-
-export const BADGES: readonly BadgeDefinition[] = [
-  {
-    id: 'consistent',
-    label: 'Consistent',
-    condition: 'Reach a 7-day streak',
-    icon: 'spark',
-    earned: (state) => computeStreak(state) >= 7,
-  },
-  {
-    id: 'quest-hunter',
-    label: 'Quest Hunter',
-    condition: 'Complete 5 quests',
-    icon: 'scroll',
-    earned: (state) => completedQuestCount(state) >= 5,
-  },
-  {
-    id: 'lock-in',
-    label: 'Lock In',
-    condition: 'Finish 5 qualifying focus sessions',
-    icon: 'cap',
-    earned: (state) => state.focusSessions.filter((session) => session.qualifying).length >= 5,
-  },
-  {
-    id: 'touch-grass',
-    label: 'Touch Grass',
-    condition: 'Complete “touch grass before 4pm”',
-    icon: 'footprints',
-    earned: (state) => state.quests['touch-grass']?.status === 'done',
-  },
-  {
-    id: 'no-spend',
-    label: 'No Spend',
-    condition: 'Complete “n0 spend day”',
-    icon: 'wallet',
-    earned: (state) => state.quests['n0-spend']?.status === 'done',
-  },
-]
-
-export interface WeekMetrics {
-  questsCleared: number
-  focusMinutes: number
-  habitsDone: number
-  xpEarned: number
-  focusSessions: number
-}
-
-export function getWeekMetrics(state: SideQuestState, now: Date = new Date()): WeekMetrics {
-  const start = startOfWeek(now)
-  const end = addDays(start, 7)
-  const inWeek = (value: string | Date) => {
-    const time = (typeof value === 'string' ? new Date(value) : value).getTime()
-    return time >= start.getTime() && time < end.getTime()
-  }
-  const startKey = localDateKey(start)
-  const endKey = localDateKey(end)
-
-  const questsCleared = questCompletionDates(state).filter(inWeek).length
-  const focusSessions = state.focusSessions.filter((session) => inWeek(session.completedAt))
-  const focusMinutes = focusSessions.reduce((total, session) => total + session.minutes, 0)
-  const habitsDone = state.habits.reduce(
-    (total, habit) => total + habit.completions.filter((day) => day >= startKey && day < endKey).length,
-    0,
-  )
-  const xpEarned = state.xpEvents.filter((event) => inWeek(event.createdAt)).reduce((total, event) => total + event.points, 0)
-
-  return { questsCleared, focusMinutes, habitsDone, xpEarned, focusSessions: focusSessions.length }
-}
-
-/* ------------------------------------------------------------------ */
-/* Resolution helpers                                                  */
-/* ------------------------------------------------------------------ */
-
-export interface ResolvedQuest extends Quest {
-  status: 'idle' | 'active' | 'done'
-  completedAt?: string
-  saved: boolean
-}
-
-export function resolveFeedQuests(state: SideQuestState): ResolvedQuest[] {
-  const library: ResolvedQuest[] = LIBRARY_QUESTS.map((quest) => {
-    const progress = state.quests[quest.id]
-    return {
-      ...quest,
-      status: progress?.status ?? 'idle',
-      completedAt: progress?.completedAt,
-      saved: progress?.saved === true,
-    }
-  })
-  const mine: ResolvedQuest[] = state.userQuests.map((quest) => ({
-    id: quest.id,
-    title: quest.title,
-    premise: quest.premise || 'yours. no notes.',
-    domain: quest.domain,
-    filters: ['For You'],
-    icon: quest.icon,
-    effort: quest.effort,
-    tone: quest.tone,
-    steps: ['set a tiny timer', 'do the thing', 'mark it done — that counts'],
-    yours: true,
-    status: quest.status,
-    completedAt: quest.completedAt,
-    saved: quest.saved === true,
-  }))
-  return [...mine, ...library]
-}
-
-/* ------------------------------------------------------------------ */
-/* Store provider                                                      */
-/* ------------------------------------------------------------------ */
-
-type ThemePreference = 'system' | 'light' | 'dark'
-
-export interface SideQuestActions {
-  setMood: (mood: Mood) => void
-  setEnergy: (value: number) => void
-  toggleArcItem: (id: string) => void
-  addArcItem: (title: string) => void
-  toggleSaved: (questId: string) => void
-  startQuest: (questId: string) => void
-  completeQuest: (questId: string) => void
-  undoQuest: (questId: string) => void
-  addUserQuest: (input: { title: string; premise: string; domain: QuestDomain; effort: string }) => string
-  addGoal: (input: { title: string; domain: QuestDomain; why: string; milestones: string[] }) => void
-  toggleMilestone: (goalId: string, milestoneId: string) => void
-  addHabit: (input: { name: string; cadence: HabitCadence }) => void
-  toggleHabitToday: (habitId: string) => void
-  addNote: (input: { title: string; body: string }) => string
-  updateNote: (id: string, patch: { title?: string; body?: string }) => void
-  deleteNote: (id: string) => void
-  addMoneyEntry: (input: { type: 'expense' | 'income'; amountMinor: number; category: string; note: string }) => void
-  deleteMoneyEntry: (id: string) => void
-  addEvent: (input: { title: string; startsAt: string }) => void
-  deleteEvent: (id: string) => void
-  addFocusSession: (input: { minutes: number; label: string; qualifying: boolean }) => void
-  setBestMoment: (weekStart: string, text: string) => void
-  setProfile: (patch: { name?: string; statusLabel?: string }) => void
-  resetAll: () => void
-}
-
-interface SideQuestContextValue {
-  state: SideQuestState
-  hydrated: boolean
-  actions: SideQuestActions
-  theme: ThemePreference
-  setTheme: (theme: ThemePreference) => void
-}
-
-const SideQuestContext = createContext<SideQuestContextValue | null>(null)
-
-export function useSideQuest(): SideQuestContextValue {
-  const value = useContext(SideQuestContext)
-  if (!value) throw new Error('useSideQuest must be used inside <SideQuestProvider>')
-  return value
 }
 
 function newId(prefix: string): string {
@@ -503,16 +194,511 @@ function newId(prefix: string): string {
   return `${prefix}-${random}`
 }
 
-function awardXp(events: XpEvent[], input: { points: number; reason: string; sourceId: string }): XpEvent[] {
-  if (events.some((event) => event.sourceId === input.sourceId)) return events
-  return [
-    ...events,
-    { id: input.sourceId, points: input.points, reason: input.reason, sourceId: input.sourceId, createdAt: new Date().toISOString() },
-  ]
+/* ------------------------------------------------------------------ */
+/* Resolved quests                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface ResolvedQuest extends DailyQuest {
+  done: boolean
+  doneAt?: string
+  saved: boolean
+  yours?: boolean
 }
 
-function revokeXp(events: XpEvent[], sourceId: string): XpEvent[] {
-  return events.filter((event) => event.sourceId !== sourceId)
+export function resolveDailyQuests(state: SideQuestState, now: Date = new Date()): ResolvedQuest[] {
+  const dateKey = localDateKey(now)
+  return generateDailyQuests(state.answers, dateKey).map((quest) => ({
+    ...quest,
+    saved: state.saved.includes(quest.templateId),
+    done: Boolean(state.completions[quest.id]),
+    doneAt: state.completions[quest.id],
+  }))
+}
+
+export function resolveUserQuests(state: SideQuestState): ResolvedQuest[] {
+  return state.userQuests.map((quest) => ({
+    id: quest.id,
+    templateId: '',
+    dateKey: '',
+    arc: false,
+    title: quest.title,
+    premise: quest.premise || 'yours. no notes.',
+    effort: quest.effort,
+    tone: quest.tone,
+    icon: quest.icon,
+    domain: quest.domain,
+    steps: quest.steps,
+    tags: ['chaos'],
+    yours: true,
+    saved: quest.saved === true,
+    done: Boolean(state.completions[quest.id]),
+    doneAt: state.completions[quest.id],
+  }))
+}
+
+export interface ResolvedArcItem {
+  id: string
+  title: string
+  done: boolean
+  custom?: boolean
+}
+
+export function resolveArc(state: SideQuestState, now: Date = new Date()): { title: string; items: ResolvedArcItem[] } {
+  const today = resolveDailyQuests(state, now)
+  const dateKey = localDateKey(now)
+  const arc = today.filter((quest) => quest.arc).map((quest) => ({ id: quest.id, title: quest.title, done: quest.done }))
+  const extras = (state.arcExtras[dateKey] ?? []).map((extra) => ({
+    id: extra.id,
+    title: extra.title,
+    done: Boolean(state.completions[extra.id]),
+    custom: true,
+  }))
+  return { title: arcTitleFor(state.answers), items: [...arc, ...extras] }
+}
+
+/* ------------------------------------------------------------------ */
+/* Derived metrics (always derived from stored records)                */
+/* ------------------------------------------------------------------ */
+
+export type EventKind = 'quest' | 'extra' | 'user' | 'habit' | 'focus' | 'milestone'
+
+export interface DayEvent {
+  day: string
+  kind: EventKind
+  domain: DomainId | null
+  id: string
+}
+
+function completionDomain(state: SideQuestState, id: string): DomainId | null {
+  if (id.includes('#')) {
+    const templateId = id.slice(id.indexOf('#') + 1)
+    return templateById(templateId)?.domain ?? null
+  }
+  if (id.startsWith('extra:')) return state.answers.domains[0] ?? 'irl'
+  return state.userQuests.find((quest) => quest.id === id)?.domain ?? null
+}
+
+export function collectEvents(state: SideQuestState): DayEvent[] {
+  const events: DayEvent[] = []
+  for (const [id, completedAt] of Object.entries(state.completions)) {
+    const day = localDateKey(completedAt)
+    const kind: EventKind = id.includes('#') ? 'quest' : id.startsWith('extra:') ? 'extra' : 'user'
+    events.push({ day, kind, domain: completionDomain(state, id), id })
+  }
+  for (const habit of state.habits) {
+    for (const day of habit.completions) events.push({ day, kind: 'habit', domain: habit.domain, id: `habit:${habit.id}:${day}` })
+  }
+  for (const session of state.focusSessions) {
+    events.push({ day: localDateKey(session.completedAt), kind: 'focus', domain: null, id: `focus:${session.id}` })
+  }
+  for (const goal of state.goals) {
+    for (const milestone of goal.milestones) {
+      if (milestone.done && milestone.doneAt) {
+        events.push({ day: localDateKey(milestone.doneAt), kind: 'milestone', domain: goal.domain, id: `ms:${milestone.id}` })
+      }
+    }
+  }
+  return events
+}
+
+export function computeXp(state: SideQuestState): number {
+  const events = collectEvents(state)
+  let xp = 0
+  for (const event of events) {
+    if (event.kind === 'quest' || event.kind === 'extra' || event.kind === 'user') xp += XP_RULES.quest
+    else if (event.kind === 'milestone') xp += XP_RULES.milestone
+    else if (event.kind === 'habit') xp += XP_RULES.habit
+    else if (event.kind === 'focus') xp += XP_RULES.focus
+  }
+  xp += Object.values(state.recapBestMoments).filter((text) => text.trim().length > 0).length * XP_RULES.reflection
+  return xp
+}
+
+export function completedTodayCount(state: SideQuestState, now: Date = new Date()): number {
+  const today = localDateKey(now)
+  return collectEvents(state).filter((event) => event.day === today).length
+}
+
+/** Consecutive local days with any qualifying completion, ending today or yesterday. */
+export function computeStreak(state: SideQuestState, now: Date = new Date()): number {
+  const days = new Set(collectEvents(state).map((event) => event.day))
+  if (days.size === 0) return 0
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  let cursor = days.has(localDateKey(today)) ? today : addDays(today, -1)
+  let streak = 0
+  while (days.has(localDateKey(cursor))) {
+    streak += 1
+    cursor = addDays(cursor, -1)
+  }
+  return streak
+}
+
+export function lastNDays(now: Date, n: number): string[] {
+  const days: string[] = []
+  for (let i = 0; i < n; i += 1) days.push(localDateKey(addDays(new Date(now.getFullYear(), now.getMonth(), now.getDate()), -i)))
+  return days
+}
+
+/**
+ * Life-domain score = half 2027 checklist progress, half how many of the last
+ * 7 days had at least one completed thing in that domain. 0–100.
+ */
+export function domainScore(state: SideQuestState, domain: DomainId, now: Date = new Date()): number {
+  const goals = state.goals.filter((goal) => goal.domain === domain)
+  let total = 0
+  let done = 0
+  for (const goal of goals) {
+    for (const milestone of goal.milestones) {
+      total += 1
+      if (milestone.done) done += 1
+    }
+  }
+  const goalRatio = total > 0 ? done / total : 0
+
+  const week = new Set(lastNDays(now, 7))
+  const activeDays = new Set(
+    collectEvents(state)
+      .filter(
+        (event) =>
+          week.has(event.day) &&
+          event.domain === domain &&
+          (event.kind === 'quest' || event.kind === 'extra' || event.kind === 'user' || event.kind === 'habit'),
+      )
+      .map((event) => event.day),
+  )
+  const consistency = activeDays.size / 7
+
+  return Math.max(0, Math.min(100, Math.round((goalRatio * 0.5 + consistency * 0.5) * 100)))
+}
+
+/** 0–100: average of the last 7 days, where clearing 3 quests counts as a full day. */
+export function mainCharacterEnergy(state: SideQuestState, now: Date = new Date()): number {
+  const days = lastNDays(now, 7)
+  const perDay = new Map<string, number>()
+  for (const event of collectEvents(state)) {
+    if (event.kind === 'quest' || event.kind === 'extra' || event.kind === 'user') {
+      perDay.set(event.day, (perDay.get(event.day) ?? 0) + 1)
+    }
+  }
+  const total = days.reduce((sum, day) => sum + Math.min(1, (perDay.get(day) ?? 0) / 3), 0)
+  return Math.round((total / 7) * 100)
+}
+
+export function hasClearedArcOn(state: SideQuestState, dateKey: string): boolean {
+  const quests = generateDailyQuests(state.answers, dateKey).filter((quest) => quest.arc)
+  return quests.length > 0 && quests.every((quest) => Boolean(state.completions[quest.id]))
+}
+
+function everClearedArc(state: SideQuestState): boolean {
+  const days = new Set(Object.keys(state.completions).filter((id) => id.includes('#')).map((id) => id.slice(0, id.indexOf('#'))))
+  for (const day of days) {
+    if (hasClearedArcOn(state, day)) return true
+  }
+  return false
+}
+
+export function totalFocusMinutes(state: SideQuestState): number {
+  return state.focusSessions.filter((session) => session.qualifying).reduce((total, session) => total + session.minutes, 0)
+}
+
+export function totalQuestCompletions(state: SideQuestState): number {
+  return collectEvents(state).filter((event) => event.kind === 'quest' || event.kind === 'user' || event.kind === 'extra').length
+}
+
+export interface BadgeDefinition {
+  id: string
+  label: string
+  tag: string
+  condition: string
+  icon: QuestIcon
+  earned: (state: SideQuestState, now?: Date) => boolean
+}
+
+export const BADGES: readonly BadgeDefinition[] = [
+  {
+    id: 'consistent',
+    label: 'Consistent',
+    tag: '(7d)',
+    condition: 'Reach a 7-day streak',
+    icon: 'flame',
+    earned: (state) => computeStreak(state) >= 7,
+  },
+  {
+    id: 'quest-hunter',
+    label: 'Quest Hunter',
+    tag: '',
+    condition: 'Complete 10 quests',
+    icon: 'target',
+    earned: (state) => totalQuestCompletions(state) >= 10,
+  },
+  {
+    id: 'lock-in',
+    label: 'Lock In',
+    tag: '(10h+)',
+    condition: 'Log 10 hours of focus sessions',
+    icon: 'bolt',
+    earned: (state) => totalFocusMinutes(state) >= 600,
+  },
+  {
+    id: 'touch-grass',
+    label: 'Touch Grass',
+    tag: '',
+    condition: 'Complete “touch grass before 4pm”',
+    icon: 'leaf',
+    earned: (state) => Object.keys(state.completions).some((id) => id.endsWith('#touch-grass')),
+  },
+  {
+    id: 'no-spend',
+    label: 'No Spend',
+    tag: '(1d)',
+    condition: 'Complete a ₹0 spend day',
+    icon: 'star',
+    earned: (state) => Object.keys(state.completions).some((id) => id.endsWith('#n0-spend')),
+  },
+  {
+    id: 'arc-starter',
+    label: 'Arc Starter',
+    tag: '',
+    condition: 'Clear all 3 quests in Today’s Arc',
+    icon: 'check',
+    earned: (state) => everClearedArc(state),
+  },
+]
+
+export interface WeekMetrics {
+  questsCleared: number
+  prevWeekQuests: number
+  /** Week-over-week % change in cleared quests. Null = first week of data. */
+  questDelta: number | null
+  focusMinutes: number
+  lockedInLabel: string
+  crashoutsAvoided: number
+  habitsDone: number
+  xpEarned: number
+  energy: number
+}
+
+function formatFocus(minutes: number): string {
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`
+}
+
+export function getWeekMetrics(state: SideQuestState, now: Date = new Date()): WeekMetrics {
+  const start = startOfWeek(now)
+  const startKey = localDateKey(start)
+  const endKey = localDateKey(addDays(start, 7))
+  const prevStartKey = localDateKey(addDays(start, -7))
+  const inWeek = (day: string) => day >= startKey && day < endKey
+  const inPrevWeek = (day: string) => day >= prevStartKey && day < startKey
+
+  const events = collectEvents(state)
+  const questEvents = events.filter((event) => event.kind === 'quest' || event.kind === 'extra' || event.kind === 'user')
+  const questsCleared = questEvents.filter((event) => inWeek(event.day)).length
+  const prevWeekQuests = questEvents.filter((event) => inPrevWeek(event.day)).length
+  const questDelta = prevWeekQuests === 0 ? (questsCleared > 0 ? null : 0) : Math.round(((questsCleared - prevWeekQuests) / prevWeekQuests) * 100)
+
+  const sessions = state.focusSessions.filter((session) => inWeek(localDateKey(session.completedAt)))
+  const focusMinutes = sessions.reduce((total, session) => total + session.minutes, 0)
+
+  const habitsDone = state.habits.reduce(
+    (total, habit) => total + habit.completions.filter((day) => inWeek(day)).length,
+    0,
+  )
+
+  const xpEarned =
+    questEvents.filter((event) => inWeek(event.day)).length * XP_RULES.quest +
+    events.filter((event) => event.kind === 'milestone' && inWeek(event.day)).length * XP_RULES.milestone +
+    events.filter((event) => event.kind === 'habit' && inWeek(event.day)).length * XP_RULES.habit +
+    sessions.filter((session) => session.qualifying).length * XP_RULES.focus +
+    Object.entries(state.recapBestMoments).filter(([weekKey, text]) => weekKey === startKey && text.trim().length > 0).length *
+      XP_RULES.reflection
+
+  // A rough day that still got one thing done. That is a crashout avoided.
+  let crashoutsAvoided = 0
+  for (let i = 0; i < 7; i += 1) {
+    const day = localDateKey(addDays(start, i))
+    if (day > localDateKey(now)) break
+    const mood = state.moods[day]
+    const energy = state.energy[day]
+    const rough = mood === 'low' || mood === 'meh' || (typeof energy === 'number' && energy < 40)
+    if (!rough) continue
+    const didSomething = events.some(
+      (event) => event.day === day && (event.kind === 'quest' || event.kind === 'extra' || event.kind === 'user' || event.kind === 'habit' || event.kind === 'focus'),
+    )
+    if (didSomething) crashoutsAvoided += 1
+  }
+
+  return {
+    questsCleared,
+    prevWeekQuests,
+    questDelta,
+    focusMinutes,
+    lockedInLabel: formatFocus(focusMinutes),
+    crashoutsAvoided,
+    habitsDone,
+    xpEarned,
+    energy: mainCharacterEnergy(state, now),
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Nudges — the reminders behind the bell                              */
+/* ------------------------------------------------------------------ */
+
+export interface Nudge {
+  id: string
+  tone: 'lime' | 'lavender' | 'coral'
+  icon: QuestIcon
+  text: string
+  detail: string
+}
+
+export function buildNudges(state: SideQuestState, now: Date = new Date()): Nudge[] {
+  const nudges: Nudge[] = []
+  const today = localDateKey(now)
+  const events = collectEvents(state)
+  const todayEvents = events.filter((event) => event.day === today)
+  const arc = resolveArc(state, now)
+  const arcLeft = arc.items.filter((item) => !item.done).length
+  const streak = computeStreak(state, now)
+  const hour = now.getHours()
+
+  if (arc.items.length > 0 && arcLeft > 0 && hour >= 15) {
+    nudges.push({
+      id: 'arc-left',
+      tone: 'lime',
+      icon: 'target',
+      text: `${arcLeft} of ${arc.items.length} arc quests left today.`,
+      detail: 'start with the smallest one. it still counts.',
+    })
+  }
+
+  if (streak >= 1 && todayEvents.length === 0) {
+    nudges.push({
+      id: 'streak-risk',
+      tone: 'coral',
+      icon: 'flame',
+      text: `your ${streak}-day streak is waiting for one tiny thing.`,
+      detail: 'a 2-minute quest keeps the arc alive.',
+    })
+  }
+
+  if (todayEvents.length === 0 && streak === 0) {
+    nudges.push({
+      id: 'fresh-day',
+      tone: 'lavender',
+      icon: 'spark',
+      text: `${dailyQuestCount(state.answers.timeBudget)} fresh quests are waiting on your feed.`,
+      detail: 'pick one. ten minutes counts as locked in.',
+    })
+  }
+
+  const domains = state.answers.domains
+  const quietDay = localDateKey(addDays(now, -1))
+  for (const domain of domains) {
+    const recentlyActive = events.some(
+      (event) => (event.day === today || event.day === quietDay) && event.domain === domain,
+    )
+    if (!recentlyActive) {
+      const meta = DOMAIN_MAP[domain]
+      nudges.push({
+        id: `quiet-${domain}`,
+        tone: 'lavender',
+        icon: meta.icon,
+        text: `${meta.label} has been quiet for 2 days.`,
+        detail: 'one 5-minute quest restarts the domain.',
+      })
+      break
+    }
+  }
+
+  const nextMilestone = state.goals.flatMap((goal) => goal.milestones.filter((milestone) => !milestone.done)).at(0)
+  if (nextMilestone) {
+    nudges.push({
+      id: 'plan-next',
+      tone: 'lime',
+      icon: 'check',
+      text: `2027 checklist: next up — “${nextMilestone.title}”.`,
+      detail: 'tick it off whenever it is actually done. no rush.',
+    })
+  }
+
+  const weekKey = localDateKey(startOfWeek(now))
+  if (!state.recapBestMoments[weekKey]?.trim() && events.some((event) => event.day >= weekKey)) {
+    nudges.push({
+      id: 'lore',
+      tone: 'lavender',
+      icon: 'note',
+      text: 'you have lore to log this week.',
+      detail: 'write your best moment in Recap before you forget it.',
+    })
+  }
+
+  return nudges.slice(0, 5)
+}
+
+/* ------------------------------------------------------------------ */
+/* Store provider                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface SideQuestActions {
+  completeOnboarding: (answers: OnboardingAnswers) => void
+  restartOnboarding: () => void
+  setProfile: (patch: { name?: string; statusLabel?: string }) => void
+  setNudgeTime: (time: string) => void
+  setMood: (mood: Mood) => void
+  setEnergy: (value: number) => void
+  toggleCompletion: (questId: string) => void
+  toggleSaved: (key: string, questId?: string) => void
+  addArcExtra: (title: string) => void
+  addUserQuest: (input: { title: string; premise: string; domain: DomainId; effort: string; steps?: string[] }) => string
+  deleteUserQuest: (id: string) => void
+  addGoal: (input: { title: string; domain: DomainId; why: string; milestones: string[] }) => void
+  toggleMilestone: (goalId: string, milestoneId: string) => void
+  deleteGoal: (goalId: string) => void
+  addHabit: (input: { name: string; domain: DomainId; cadence: 'daily' | 'weekdays' }) => void
+  toggleHabitToday: (habitId: string) => void
+  deleteHabit: (habitId: string) => void
+  addNote: (input: { title: string; body: string }) => string
+  updateNote: (id: string, patch: { title?: string; body?: string }) => void
+  deleteNote: (id: string) => void
+  addMoneyEntry: (input: { type: 'expense' | 'income'; amountMinor: number; category: string; note: string }) => void
+  deleteMoneyEntry: (id: string) => void
+  addEvent: (input: { title: string; startsAt: string }) => void
+  deleteEvent: (id: string) => void
+  addFocusSession: (input: { minutes: number; label: string; qualifying: boolean }) => void
+  setBestMoment: (weekKey: string, text: string) => void
+  resetAll: () => void
+}
+
+interface SideQuestContextValue {
+  state: SideQuestState
+  hydrated: boolean
+  actions: SideQuestActions
+}
+
+const SideQuestContext = createContext<SideQuestContextValue | null>(null)
+
+export function useSideQuest(): SideQuestContextValue {
+  const value = useContext(SideQuestContext)
+  if (!value) throw new Error('useSideQuest must be used inside <SideQuestProvider>')
+  return value
+}
+
+function buildGoals(answers: OnboardingAnswers): Goal[] {
+  const now = new Date().toISOString()
+  return generatePlan(answers).map((seed) => ({
+    id: seed.id,
+    domain: seed.domain,
+    title: seed.title,
+    why: seed.why,
+    pinned: seed.pinned,
+    source: 'plan' as const,
+    milestones: seed.milestones.map((title, index) => ({ id: `${seed.id}-ms-${index}`, title, done: false })),
+    createdAt: now,
+  }))
 }
 
 function loadState(): SideQuestState {
@@ -521,47 +707,37 @@ function loadState(): SideQuestState {
     const raw = window.localStorage.getItem(STATE_STORAGE_KEY)
     if (!raw) return initial
     const parsed = JSON.parse(raw) as Partial<SideQuestState>
-    if (!parsed || parsed.version !== 2) return initial
+    if (!parsed || parsed.version !== 3) return initial
     return {
       ...initial,
-      profile: { ...initial.profile, ...(parsed.profile ?? {}) },
-      quests: parsed.quests && typeof parsed.quests === 'object' ? parsed.quests : {},
+      onboarded: parsed.onboarded === true,
+      answers: { ...EMPTY_ANSWERS, ...(parsed.answers ?? {}) },
+      goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+      completions: parsed.completions && typeof parsed.completions === 'object' ? parsed.completions : {},
       userQuests: Array.isArray(parsed.userQuests) ? parsed.userQuests : [],
-      arc: parsed.arc && Array.isArray(parsed.arc.items) ? { ...initial.arc, ...parsed.arc } : initial.arc,
-      habits: Array.isArray(parsed.habits) ? parsed.habits : initial.habits,
-      goals: Array.isArray(parsed.goals) ? parsed.goals : initial.goals,
+      saved: Array.isArray(parsed.saved) ? parsed.saved : [],
+      arcExtras: parsed.arcExtras && typeof parsed.arcExtras === 'object' ? parsed.arcExtras : {},
+      habits: Array.isArray(parsed.habits) ? parsed.habits : [],
       notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       money: Array.isArray(parsed.money) ? parsed.money : [],
       events: Array.isArray(parsed.events) ? parsed.events : [],
       focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
-      xpEvents: Array.isArray(parsed.xpEvents) ? parsed.xpEvents : [],
-      mood: parsed.mood ?? null,
-      energy: typeof parsed.energy === 'number' ? parsed.energy : null,
-      recapBestMoments: parsed.recapBestMoments && typeof parsed.recapBestMoments === 'object' ? parsed.recapBestMoments : {},
+      moods: parsed.moods && typeof parsed.moods === 'object' ? parsed.moods : {},
+      energy: parsed.energy && typeof parsed.energy === 'object' ? parsed.energy : {},
+      recapBestMoments:
+        parsed.recapBestMoments && typeof parsed.recapBestMoments === 'object' ? parsed.recapBestMoments : {},
     }
   } catch {
     return initial
   }
 }
 
-function readStoredTheme(): ThemePreference {
-  try {
-    const value = window.localStorage.getItem(THEME_STORAGE_KEY)
-    if (value === 'light' || value === 'dark') return value
-  } catch {
-    // ignore
-  }
-  return 'system'
-}
-
 export function SideQuestProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SideQuestState>(createInitialState)
   const [hydrated, setHydrated] = useState(false)
-  const [theme, setThemeState] = useState<ThemePreference>('system')
 
   useEffect(() => {
     setState(loadState())
-    setThemeState(readStoredTheme())
     setHydrated(true)
   }, [])
 
@@ -574,141 +750,93 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
     }
   }, [state, hydrated])
 
-  const setTheme = useCallback((next: ThemePreference) => {
-    setThemeState(next)
-    try {
-      if (next === 'system') window.localStorage.removeItem(THEME_STORAGE_KEY)
-      else window.localStorage.setItem(THEME_STORAGE_KEY, next)
-    } catch {
-      // ignore
-    }
-  }, [])
-
-  useEffect(() => {
-    const root = document.documentElement
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      const dark = theme === 'dark' || (theme === 'system' && media.matches)
-      root.classList.toggle('dark', dark)
-      root.classList.toggle('light', !dark)
-    }
-    apply()
-    if (theme !== 'system') return
-    media.addEventListener('change', apply)
-    return () => media.removeEventListener('change', apply)
-  }, [theme])
-
   const actions = useMemo<SideQuestActions>(
     () => ({
-      setMood: (mood) => setState((prev) => ({ ...prev, mood: prev.mood === mood ? null : mood })),
-      setEnergy: (value) =>
-        setState((prev) => ({ ...prev, energy: Math.min(100, Math.max(0, Math.round(value / 5) * 5)) })),
-
-      toggleArcItem: (id) =>
+      completeOnboarding: (answers) =>
         setState((prev) => {
-          const item = prev.arc.items.find((entry) => entry.id === id)
-          if (!item) return prev
-          const nowDone = !item.done
-          const items = prev.arc.items.map((entry) =>
-            entry.id === id
-              ? { ...entry, done: nowDone, doneAt: nowDone ? new Date().toISOString() : undefined }
-              : entry,
-          )
-          const sourceId = `arc:${id}`
-          const xpEvents = nowDone
-            ? awardXp(prev.xpEvents, { points: XP_RULES.arcItem, reason: 'arc item done', sourceId })
-            : revokeXp(prev.xpEvents, sourceId)
-          return { ...prev, arc: { ...prev.arc, items }, xpEvents }
+          const clean: OnboardingAnswers = {
+            name: answers.name.trim().slice(0, 24) || 'legend',
+            domains: answers.domains.length > 0 ? answers.domains : ['study'],
+            win: answers.win.trim().slice(0, 160),
+            timeBudget: answers.timeBudget,
+            status: answers.status.trim().slice(0, 24) || 'trying',
+            extra: answers.extra.trim().slice(0, 240),
+            nudgeTime: answers.nudgeTime,
+          }
+          // Keep anything the user checked off before; refresh plan goals around it.
+          const doneMilestones = new Map<string, string>()
+          for (const goal of prev.goals) {
+            for (const milestone of goal.milestones) {
+              if (milestone.done && milestone.doneAt) doneMilestones.set(`${goal.id}:${milestone.title}`, milestone.doneAt)
+            }
+          }
+          const nextGoals = buildGoals(clean).map((goal) => ({
+            ...goal,
+            milestones: goal.milestones.map((milestone) => {
+              const doneAt = doneMilestones.get(`${goal.id}:${milestone.title}`)
+              return doneAt ? { ...milestone, done: true, doneAt } : milestone
+            }),
+          }))
+          const userGoals = prev.goals.filter((goal) => goal.source === 'user')
+          return { ...prev, onboarded: true, answers: clean, goals: [...nextGoals, ...userGoals] }
         }),
 
-      addArcItem: (title) =>
+      restartOnboarding: () => setState((prev) => ({ ...prev, onboarded: false })),
+
+      setProfile: (patch) =>
+        setState((prev) => ({
+          ...prev,
+          answers: {
+            ...prev.answers,
+            name: (patch.name ?? prev.answers.name).trim().slice(0, 24) || prev.answers.name,
+            status: (patch.statusLabel ?? prev.answers.status).trim().slice(0, 24),
+          },
+        })),
+
+      setNudgeTime: (time) => setState((prev) => ({ ...prev, answers: { ...prev.answers, nudgeTime: time } })),
+
+      setMood: (mood) =>
+        setState((prev) => {
+          const today = localDateKey(new Date())
+          const next = { ...prev.moods }
+          if (next[today] === mood) delete next[today]
+          else next[today] = mood
+          return { ...prev, moods: next }
+        }),
+
+      setEnergy: (value) =>
+        setState((prev) => ({
+          ...prev,
+          energy: { ...prev.energy, [localDateKey(new Date())]: Math.min(100, Math.max(0, Math.round(value / 5) * 5)) },
+        })),
+
+      toggleCompletion: (questId) =>
+        setState((prev) => {
+          const next = { ...prev.completions }
+          if (next[questId]) delete next[questId]
+          else next[questId] = new Date().toISOString()
+          return { ...prev, completions: next }
+        }),
+
+      toggleSaved: (key) =>
+        setState((prev) => ({
+          ...prev,
+          saved: prev.saved.includes(key) ? prev.saved.filter((item) => item !== key) : [...prev.saved, key],
+        })),
+
+      addArcExtra: (title) =>
         setState((prev) => {
           const trimmed = title.trim().slice(0, 80)
           if (!trimmed) return prev
+          const today = localDateKey(new Date())
+          const existing = prev.arcExtras[today] ?? []
           return {
             ...prev,
-            arc: { ...prev.arc, items: [...prev.arc.items, { id: newId('arc'), title: trimmed, done: false }] },
+            arcExtras: { ...prev.arcExtras, [today]: [...existing, { id: newId('extra'), title: trimmed, createdAt: new Date().toISOString() }] },
           }
         }),
 
-      toggleSaved: (questId) =>
-        setState((prev) => {
-          if (libraryQuestById(questId)) {
-            const progress = prev.quests[questId] ?? { status: 'idle' as const }
-            return {
-              ...prev,
-              quests: { ...prev.quests, [questId]: { ...progress, saved: !progress.saved } },
-            }
-          }
-          return {
-            ...prev,
-            userQuests: prev.userQuests.map((quest) =>
-              quest.id === questId ? { ...quest, saved: !quest.saved } : quest,
-            ),
-          }
-        }),
-
-      startQuest: (questId) =>
-        setState((prev) => {
-          if (libraryQuestById(questId)) {
-            const progress = prev.quests[questId] ?? { status: 'idle' as const }
-            if (progress.status === 'done') return prev
-            return { ...prev, quests: { ...prev.quests, [questId]: { ...progress, status: 'active' } } }
-          }
-          return {
-            ...prev,
-            userQuests: prev.userQuests.map((quest) =>
-              quest.id === questId && quest.status !== 'done' ? { ...quest, status: 'active' } : quest,
-            ),
-          }
-        }),
-
-      completeQuest: (questId) =>
-        setState((prev) => {
-          const now = new Date().toISOString()
-          const sourceId = `quest:${questId}`
-          const xpEvents = awardXp(prev.xpEvents, { points: XP_RULES.quest, reason: 'quest complete', sourceId })
-          if (libraryQuestById(questId)) {
-            const progress = prev.quests[questId] ?? { status: 'idle' as const }
-            if (progress.status === 'done') return prev
-            return {
-              ...prev,
-              quests: { ...prev.quests, [questId]: { ...progress, status: 'done', completedAt: now } },
-              xpEvents,
-            }
-          }
-          return {
-            ...prev,
-            userQuests: prev.userQuests.map((quest) =>
-              quest.id === questId ? { ...quest, status: 'done', completedAt: now } : quest,
-            ),
-            xpEvents,
-          }
-        }),
-
-      undoQuest: (questId) =>
-        setState((prev) => {
-          const sourceId = `quest:${questId}`
-          const xpEvents = revokeXp(prev.xpEvents, sourceId)
-          if (libraryQuestById(questId)) {
-            const progress = prev.quests[questId]
-            if (!progress) return prev
-            return {
-              ...prev,
-              quests: { ...prev.quests, [questId]: { ...progress, status: 'idle', completedAt: undefined } },
-              xpEvents,
-            }
-          }
-          return {
-            ...prev,
-            userQuests: prev.userQuests.map((quest) =>
-              quest.id === questId ? { ...quest, status: 'idle', completedAt: undefined } : quest,
-            ),
-            xpEvents,
-          }
-        }),
-
-      addUserQuest: ({ title, premise, domain, effort }) => {
+      addUserQuest: ({ title, premise, domain, effort, steps }) => {
         const id = newId('uq')
         setState((prev) => ({
           ...prev,
@@ -719,9 +847,9 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
               premise: premise.trim().slice(0, 120),
               domain,
               effort: effort.trim().slice(0, 20) || '10 min',
-              tone: userQuestTone(prev.userQuests.length),
-              icon: 'spark',
-              status: 'idle',
+              tone: ['lavender', 'paper', 'coral'][prev.userQuests.length % 3] as QuestTone,
+              icon: DOMAIN_MAP[domain].icon,
+              steps: steps && steps.length > 0 ? steps : ['set a tiny timer', 'do the thing', 'mark it done — that counts'],
               createdAt: new Date().toISOString(),
             },
             ...prev.userQuests,
@@ -730,91 +858,91 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
         return id
       },
 
+      deleteUserQuest: (id) =>
+        setState((prev) => {
+          const completions = { ...prev.completions }
+          delete completions[id]
+          return { ...prev, userQuests: prev.userQuests.filter((quest) => quest.id !== id), completions }
+        }),
+
       addGoal: ({ title, domain, why, milestones }) =>
         setState((prev) => ({
           ...prev,
           goals: [
+            ...prev.goals,
             {
               id: newId('goal'),
-              title: title.trim().slice(0, 90),
               domain,
+              title: title.trim().slice(0, 90),
               why: why.trim().slice(0, 140),
+              source: 'user',
               milestones: milestones
                 .map((milestone) => milestone.trim().slice(0, 90))
                 .filter(Boolean)
-                .map((milestone) => ({ id: newId('ms'), title: milestone, done: false })),
+                .map((title) => ({ id: newId('ms'), title, done: false })),
               createdAt: new Date().toISOString(),
             },
-            ...prev.goals,
           ],
         })),
 
       toggleMilestone: (goalId, milestoneId) =>
         setState((prev) => {
-          let nowDone = false
-          const goals = prev.goals.map((goal) => {
-            if (goal.id !== goalId) return goal
-            return {
-              ...goal,
-              milestones: goal.milestones.map((milestone) => {
-                if (milestone.id !== milestoneId) return milestone
-                nowDone = !milestone.done
-                return {
-                  ...milestone,
-                  done: nowDone,
-                  doneAt: nowDone ? new Date().toISOString() : undefined,
-                }
-              }),
-            }
-          })
-          const sourceId = `milestone:${milestoneId}`
-          const xpEvents = nowDone
-            ? awardXp(prev.xpEvents, { points: XP_RULES.milestone, reason: 'milestone done', sourceId })
-            : revokeXp(prev.xpEvents, sourceId)
-          return { ...prev, goals, xpEvents }
+          const nowDone = !prev.goals.find((goal) => goal.id === goalId)?.milestones.find((ms) => ms.id === milestoneId)?.done
+          return {
+            ...prev,
+            goals: prev.goals.map((goal) =>
+              goal.id !== goalId
+                ? goal
+                : {
+                    ...goal,
+                    milestones: goal.milestones.map((milestone) =>
+                      milestone.id !== milestoneId
+                        ? milestone
+                        : { ...milestone, done: nowDone, doneAt: nowDone ? new Date().toISOString() : undefined },
+                    ),
+                  },
+            ),
+          }
         }),
 
-      addHabit: ({ name, cadence }) =>
+      deleteGoal: (goalId) =>
+        setState((prev) => ({ ...prev, goals: prev.goals.filter((goal) => goal.id !== goalId) })),
+
+      addHabit: ({ name, domain, cadence }) =>
         setState((prev) => ({
           ...prev,
           habits: [
             ...prev.habits,
-            { id: newId('habit'), name: name.trim().slice(0, 60), cadence, completions: [], createdAt: new Date().toISOString() },
+            { id: newId('habit'), name: name.trim().slice(0, 60), domain, cadence, completions: [], createdAt: new Date().toISOString() },
           ],
         })),
 
       toggleHabitToday: (habitId) =>
         setState((prev) => {
           const today = localDateKey(new Date())
-          const habit = prev.habits.find((entry) => entry.id === habitId)
-          if (!habit) return prev
-          const had = habit.completions.includes(today)
-          const sourceId = `habit:${habitId}:${today}`
-          const xpEvents = had
-            ? revokeXp(prev.xpEvents, sourceId)
-            : awardXp(prev.xpEvents, { points: XP_RULES.habit, reason: 'habit done', sourceId })
           return {
             ...prev,
-            habits: prev.habits.map((entry) =>
-              entry.id === habitId
-                ? {
-                    ...entry,
-                    completions: had
-                      ? entry.completions.filter((day) => day !== today)
-                      : [...entry.completions, today],
-                  }
-                : entry,
-            ),
-            xpEvents,
+            habits: prev.habits.map((habit) => {
+              if (habit.id !== habitId) return habit
+              const had = habit.completions.includes(today)
+              return {
+                ...habit,
+                completions: had ? habit.completions.filter((day) => day !== today) : [...habit.completions, today],
+              }
+            }),
           }
         }),
 
+      deleteHabit: (habitId) => setState((prev) => ({ ...prev, habits: prev.habits.filter((habit) => habit.id !== habitId) })),
+
       addNote: ({ title, body }) => {
         const id = newId('note')
-        const now = new Date().toISOString()
         setState((prev) => ({
           ...prev,
-          notes: [{ id, title: title.trim().slice(0, 80) || 'untitled note', body: body.slice(0, 8000), updatedAt: now }, ...prev.notes],
+          notes: [
+            { id, title: title.trim().slice(0, 80) || 'untitled note', body: body.slice(0, 8000), updatedAt: new Date().toISOString() },
+            ...prev.notes,
+          ],
         }))
         return id
       },
@@ -834,8 +962,7 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
           ),
         })),
 
-      deleteNote: (id) =>
-        setState((prev) => ({ ...prev, notes: prev.notes.filter((note) => note.id !== id) })),
+      deleteNote: (id) => setState((prev) => ({ ...prev, notes: prev.notes.filter((note) => note.id !== id) })),
 
       addMoneyEntry: ({ type, amountMinor, category, note }) =>
         setState((prev) => ({
@@ -853,8 +980,7 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
           ],
         })),
 
-      deleteMoneyEntry: (id) =>
-        setState((prev) => ({ ...prev, money: prev.money.filter((entry) => entry.id !== id) })),
+      deleteMoneyEntry: (id) => setState((prev) => ({ ...prev, money: prev.money.filter((entry) => entry.id !== id) })),
 
       addEvent: ({ title, startsAt }) =>
         setState((prev) => ({
@@ -864,44 +990,27 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
           ),
         })),
 
-      deleteEvent: (id) =>
-        setState((prev) => ({ ...prev, events: prev.events.filter((event) => event.id !== id) })),
+      deleteEvent: (id) => setState((prev) => ({ ...prev, events: prev.events.filter((event) => event.id !== id) })),
 
       addFocusSession: ({ minutes, label, qualifying }) =>
-        setState((prev) => {
-          const id = newId('focus')
-          const session: FocusSession = {
-            id,
-            minutes: Math.max(1, Math.round(minutes)),
-            label: label.trim().slice(0, 60) || 'side quest',
-            completedAt: new Date().toISOString(),
-            qualifying,
-          }
-          const xpEvents = qualifying
-            ? awardXp(prev.xpEvents, { points: XP_RULES.focus, reason: 'focus session', sourceId: `focus:${id}` })
-            : prev.xpEvents
-          return { ...prev, focusSessions: [session, ...prev.focusSessions], xpEvents }
-        }),
-
-      setBestMoment: (weekKey, text) =>
-        setState((prev) => {
-          const clean = text.slice(0, 240)
-          const recapBestMoments = { ...prev.recapBestMoments, [weekKey]: clean }
-          const sourceId = `reflection:${weekKey}`
-          const xpEvents =
-            clean.trim().length > 0
-              ? awardXp(prev.xpEvents, { points: XP_RULES.reflection, reason: 'weekly reflection', sourceId })
-              : revokeXp(prev.xpEvents, sourceId)
-          return { ...prev, recapBestMoments, xpEvents }
-        }),
-
-      setProfile: (patch) =>
         setState((prev) => ({
           ...prev,
-          profile: {
-            name: (patch.name ?? prev.profile.name).trim().slice(0, 30) || prev.profile.name,
-            statusLabel: (patch.statusLabel ?? prev.profile.statusLabel).trim().slice(0, 40),
-          },
+          focusSessions: [
+            {
+              id: newId('focus'),
+              minutes: Math.max(1, Math.round(minutes)),
+              label: label.trim().slice(0, 60) || 'side quest',
+              completedAt: new Date().toISOString(),
+              qualifying,
+            },
+            ...prev.focusSessions,
+          ],
+        })),
+
+      setBestMoment: (weekKey, text) =>
+        setState((prev) => ({
+          ...prev,
+          recapBestMoments: { ...prev.recapBestMoments, [weekKey]: text.slice(0, 240) },
         })),
 
       resetAll: () => {
@@ -916,10 +1025,7 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  const value = useMemo<SideQuestContextValue>(
-    () => ({ state, hydrated, actions, theme, setTheme }),
-    [state, hydrated, actions, theme, setTheme],
-  )
+  const value = useMemo<SideQuestContextValue>(() => ({ state, hydrated, actions }), [state, hydrated, actions])
 
   return <SideQuestContext.Provider value={value}>{children}</SideQuestContext.Provider>
 }

@@ -26,7 +26,7 @@ configured before real advertising can run.
 | Analytics | `lib/ads/analytics.client.ts`, `lib/ads/events.ts`, `lib/ads/events.server.ts`, `app/api/ads/events/route.ts` | Whitelisted, first-party event endpoint; no-op sink by default |
 | Rewarded contract | `lib/ads/rewarded.ts`, `app/api/ads/rewarded/verify/route.ts` | Adapter interface + dormant verification endpoint that fails closed (503) |
 | Internal diagnostics | `app/admin/ads/page.tsx`, `actions.ts`, `admin-auth.ts` | Token-gated, read-only configuration diagnostics; no fabricated metrics |
-| Tests | `tests/ads.test.ts` | 31 tests covering URL safety, parsing, eligibility, consent, caps, spacing, suppression, events, config |
+| Tests | `tests/ads.test.ts`, `tests/plan.test.ts` | 31 ad tests covering URL safety, parsing, eligibility, consent, caps, spacing, suppression, events, config + 12 plan tests covering onboarding, daily quest generation and progress metrics |
 
 ### Placements
 
@@ -193,7 +193,7 @@ Set `ADS_ADMIN_TOKEN` (≥16 chars) and open `/admin/ads`. The page:
 ## 6. Verification
 
 ```bash
-pnpm test        # 31 tests: URL safety, parsing, eligibility, consent, caps, spacing, suppression, events, config
+pnpm test        # 43 tests: ads (URL safety, parsing, eligibility, consent, caps, spacing, suppression, events, config) + plan (quest generation, 2027 checklist, metrics)
 pnpm typecheck   # tsc --noEmit
 ```
 

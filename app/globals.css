@@ -2,13 +2,12 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-archivo-black), 'Arial Black', sans-serif;
 
   --color-background: var(--background);
+  --color-backdrop: var(--backdrop);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -49,133 +48,55 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.25);
-  --radius-card: 1.375rem;
-  --radius-tile: 1.125rem;
-  --radius-btn: 1rem;
+  --radius-card: 1.5rem;
+  --radius-tile: 1.25rem;
+  --radius-btn: 1.25rem;
 }
 
 :root {
   color-scheme: light;
   --radius: 1.125rem;
 
-  --background: #f7f5f0;
-  --foreground: #111111;
+  /* The poster backdrop behind the phone frame */
+  --backdrop: #e4d9fa;
+
+  /* The cream phone screen */
+  --background: #fbf8f1;
+  --foreground: #121212;
   --card: #ffffff;
-  --card-foreground: #111111;
+  --card-foreground: #121212;
   --popover: #ffffff;
-  --popover-foreground: #111111;
-  --primary: #d8ff38;
-  --primary-foreground: #111111;
-  --secondary: #cbb8ff;
-  --secondary-foreground: #111111;
-  --muted: #edeae2;
-  --muted-foreground: #5b5b65;
-  --accent: #ebe7dd;
-  --accent-foreground: #111111;
-  --destructive: #ff807b;
-  --destructive-foreground: #111111;
-  --border: #e3e0d9;
-  --input: #cfccc3;
-  --ring: #111111;
-  --sunk: #e9e5da;
-  --card-line: #111111;
+  --popover-foreground: #121212;
+  --primary: #d9f94b;
+  --primary-foreground: #121212;
+  --secondary: #cdbdf8;
+  --secondary-foreground: #121212;
+  --muted: #efece4;
+  --muted-foreground: #6b6760;
+  --accent: #efece4;
+  --accent-foreground: #121212;
+  --destructive: #ff8a82;
+  --destructive-foreground: #121212;
+  --border: #e3dfd4;
+  --input: #d6d1c5;
+  --ring: #121212;
+  --sunk: #efece4;
+  --card-line: #121212;
 
-  --lime: #d8ff38;
-  --lime-ink: #111111;
-  --lavender: #cbb8ff;
-  --lavender-ink: #111111;
-  --coral: #ff807b;
-  --coral-ink: #111111;
+  --lime: #d9f94b;
+  --lime-ink: #121212;
+  --lavender: #cdbdf8;
+  --lavender-ink: #121212;
+  --coral: #ff8a82;
+  --coral-ink: #121212;
   --paper-tone: #efece4;
-  --paper-tone-ink: #111111;
+  --paper-tone-ink: #121212;
 
-  --sponsor-bg: #111111;
+  --sponsor-bg: #121212;
   --sponsor-fg: #fbf8f1;
   --sponsor-muted: #b9b6ae;
   --sponsor-plate: #26262a;
-  --sponsor-line: #2f2f35;
-}
-
-.dark {
-  color-scheme: dark;
-  --background: #101012;
-  --foreground: #f5f1e8;
-  --card: #1b1b1f;
-  --card-foreground: #f5f1e8;
-  --popover: #1d1d22;
-  --popover-foreground: #f5f1e8;
-  --primary: #d8ff38;
-  --primary-foreground: #111111;
-  --secondary: #33294f;
-  --secondary-foreground: #efe6ff;
-  --muted: #232327;
-  --muted-foreground: #a9a5b0;
-  --accent: #26262b;
-  --accent-foreground: #f5f1e8;
-  --destructive: #ff8b86;
-  --destructive-foreground: #1a0f0e;
-  --border: #2e2e34;
-  --input: #3d3d45;
-  --ring: #d8ff38;
-  --sunk: #2c2c32;
-  --card-line: #3a3a42;
-
-  --lime: #d8ff38;
-  --lime-ink: #111111;
-  --lavender: #b7a2f2;
-  --lavender-ink: #14101f;
-  --coral: #f08984;
-  --coral-ink: #1b0e0d;
-  --paper-tone: #26262b;
-  --paper-tone-ink: #f5f1e8;
-
-  --sponsor-bg: #2b2438;
-  --sponsor-fg: #f7f3ff;
-  --sponsor-muted: #bcb3d2;
-  --sponsor-plate: #1b1726;
-  --sponsor-line: #3d3453;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    color-scheme: dark;
-    --background: #101012;
-    --foreground: #f5f1e8;
-    --card: #1b1b1f;
-    --card-foreground: #f5f1e8;
-    --popover: #1d1d22;
-    --popover-foreground: #f5f1e8;
-    --primary: #d8ff38;
-    --primary-foreground: #111111;
-    --secondary: #33294f;
-    --secondary-foreground: #efe6ff;
-    --muted: #232327;
-    --muted-foreground: #a9a5b0;
-    --accent: #26262b;
-    --accent-foreground: #f5f1e8;
-    --destructive: #ff8b86;
-    --destructive-foreground: #1a0f0e;
-    --border: #2e2e34;
-    --input: #3d3d45;
-    --ring: #d8ff38;
-    --sunk: #2c2c32;
-    --card-line: #3a3a42;
-
-    --lime: #d8ff38;
-    --lime-ink: #111111;
-    --lavender: #b7a2f2;
-    --lavender-ink: #14101f;
-    --coral: #f08984;
-    --coral-ink: #1b0e0d;
-    --paper-tone: #26262b;
-    --paper-tone-ink: #f5f1e8;
-
-    --sponsor-bg: #2b2438;
-    --sponsor-fg: #f7f3ff;
-    --sponsor-muted: #bcb3d2;
-    --sponsor-plate: #1b1726;
-    --sponsor-line: #3d3453;
-  }
+  --sponsor-line: #2b2b31;
 }
 
 @layer base {
@@ -184,10 +105,11 @@
   }
   html {
     -webkit-tap-highlight-color: transparent;
+    background: var(--backdrop);
   }
   body {
-    @apply bg-background font-sans text-foreground antialiased;
-    font-feature-settings: 'ss01' on, 'cv01' on;
+    @apply bg-backdrop font-sans text-foreground antialiased;
+    font-feature-settings: 'ss01' on;
   }
   button,
   a,
@@ -206,12 +128,14 @@
 }
 
 @utility sq-highlight {
-  background-image: linear-gradient(
-    transparent 58%,
-    var(--primary) 58%,
-    var(--primary) 94%,
-    transparent 94%
-  );
+  background-image: linear-gradient(transparent 58%, var(--primary) 58%, var(--primary) 94%, transparent 94%);
+  background-repeat: no-repeat;
+  padding-inline: 0.06em;
+  box-decoration-break: clone;
+}
+
+@utility sq-highlight-lav {
+  background-image: linear-gradient(transparent 58%, var(--lavender) 58%, var(--lavender) 94%, transparent 94%);
   background-repeat: no-repeat;
   padding-inline: 0.06em;
   box-decoration-break: clone;
@@ -219,22 +143,18 @@
 
 @utility sq-display {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
-  line-height: 0.96;
+  letter-spacing: -0.015em;
+  line-height: 0.98;
 }
 
 @utility sq-card-shadow {
-  box-shadow: 0 1px 0 0 color-mix(in oklab, var(--foreground) 10%, transparent);
-}
-
-@utility sq-ink-shadow {
-  box-shadow: 0 2px 0 0 var(--foreground);
+  box-shadow: 0 1px 0 0 color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
 @utility sq-tape {
   background: var(--primary);
   color: var(--primary-foreground);
-  box-shadow: 0 1px 0 0 color-mix(in oklab, var(--foreground) 25%, transparent);
+  box-shadow: 0 1px 0 0 color-mix(in oklab, var(--foreground) 20%, transparent);
 }
 
 @keyframes sq-rise {
@@ -250,7 +170,7 @@
 
 @keyframes sq-sheet {
   from {
-    transform: translateY(3%);
+    transform: translateY(4%);
     opacity: 0.6;
   }
   to {
@@ -261,25 +181,23 @@
 
 @keyframes sq-pop {
   0% {
-    transform: scale(0.92);
+    transform: scale(0.94);
   }
   60% {
-    transform: scale(1.04);
+    transform: scale(1.03);
   }
   100% {
     transform: scale(1);
   }
 }
 
-@keyframes sq-pulse-ring {
+@keyframes sq-wiggle {
   0%,
   100% {
-    transform: scale(1);
-    opacity: 0.5;
+    transform: rotate(-2deg);
   }
   50% {
-    transform: scale(1.06);
-    opacity: 0.15;
+    transform: rotate(2deg);
   }
 }
 
@@ -287,7 +205,7 @@
    a lingering transform would turn ancestors into containing blocks and trap
    fixed-position sheets under the sticky nav. */
 .sq-rise {
-  animation: sq-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: sq-rise 300ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 .sq-sheet-in {
@@ -298,8 +216,8 @@
   animation: sq-pop 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
-.sq-pulse {
-  animation: sq-pulse-ring 3.2s ease-in-out infinite;
+.sq-wiggle {
+  animation: sq-wiggle 2.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

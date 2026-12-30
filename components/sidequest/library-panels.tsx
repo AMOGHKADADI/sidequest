@@ -19,17 +19,21 @@ function formatMoney(minor: number): string {
   }).format(minor / 100)
 }
 
+const inputClass =
+  'mt-1 h-12 w-full rounded-tile border-2 border-card-line bg-background px-3.5 text-[14px] font-semibold text-foreground placeholder:font-medium placeholder:text-muted-foreground'
+const labelClass = 'text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground'
+
 /* ------------------------------------------------------------------ */
 /* Notes — private, never used for ad targeting                        */
 /* ------------------------------------------------------------------ */
 
-interface NotesSheetProps {
+interface SheetProps {
   open: boolean
   onClose: () => void
   notify: (message: string) => void
 }
 
-export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
+export function NotesSheet({ open, onClose, notify }: SheetProps) {
   const { state, actions } = useSideQuest()
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
   const [title, setTitle] = useState('')
@@ -74,38 +78,25 @@ export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
   const editingNote = editing?.id ? state.notes.find((entry) => entry.id === editing.id) : null
 
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title={editing ? (editingNote ? 'edit note' : 'new note') : 'notes'}
-      eyebrow="private · no ads · never used for targeting"
-      surface="note_editor"
-    >
+    <Sheet open={open} onClose={onClose} title={editing ? (editingNote ? 'edit note' : 'new note') : 'notes'} eyebrow="private · no ads · never used for targeting" surface="note_editor">
       {editing ? (
         <div className="flex flex-col gap-3">
           <button
             type="button"
             onClick={() => setEditing(null)}
-            className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full px-2 text-xs font-bold uppercase tracking-wide text-muted-foreground transition hover:bg-muted"
+            className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full px-2 text-[12px] font-bold uppercase tracking-wide text-muted-foreground transition hover:bg-muted"
           >
             <ArrowLeft className="size-3.5" aria-hidden="true" />
             all notes
           </button>
           <div>
-            <label htmlFor="note-title" className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+            <label htmlFor="note-title" className={labelClass}>
               title
             </label>
-            <input
-              id="note-title"
-              value={title}
-              maxLength={80}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="untitled note"
-              className="mt-1 h-12 w-full rounded-tile border border-border bg-background px-3.5 text-sm font-semibold text-foreground placeholder:text-muted-foreground"
-            />
+            <input id="note-title" value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} placeholder="untitled note" className={inputClass} />
           </div>
           <div>
-            <label htmlFor="note-body" className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+            <label htmlFor="note-body" className={labelClass}>
               note
             </label>
             <textarea
@@ -115,14 +106,14 @@ export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
               maxLength={8000}
               onChange={(event) => setBody(event.target.value)}
               placeholder="brain dump, plan, rant. it stays here."
-              className="mt-1 w-full resize-y rounded-tile border border-border bg-background px-3.5 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground"
+              className={cn(inputClass, 'h-auto resize-y py-3 font-medium leading-relaxed')}
             />
           </div>
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
             <button
               type="button"
               onClick={save}
-              className="min-h-12 flex-1 rounded-btn bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:brightness-95 active:translate-y-px"
+              className="min-h-12 flex-1 rounded-full bg-lime text-[14px] font-bold text-lime-ink ring-2 ring-card-line transition hover:brightness-95 active:translate-y-px"
             >
               save note
             </button>
@@ -130,7 +121,7 @@ export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
               <button
                 type="button"
                 onClick={remove}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-btn border border-border bg-background px-4 text-sm font-bold text-foreground transition hover:bg-muted active:translate-y-px"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-2 border-card-line bg-background px-4 text-[14px] font-bold text-foreground transition hover:bg-muted active:translate-y-px"
               >
                 <Trash2 className="size-4" aria-hidden="true" />
                 delete
@@ -143,13 +134,13 @@ export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
           <button
             type="button"
             onClick={startNew}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-btn bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:brightness-95 active:translate-y-px"
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lime px-4 text-[14px] font-bold text-lime-ink ring-2 ring-card-line transition hover:brightness-95 active:translate-y-px"
           >
-            <Plus className="size-4" aria-hidden="true" />
+            <Plus className="size-4" strokeWidth={2.8} aria-hidden="true" />
             new note
           </button>
           {state.notes.length === 0 ? (
-            <p className="rounded-tile border border-dashed border-border bg-background px-4 py-5 text-center text-[13px] leading-relaxed text-muted-foreground">
+            <p className="rounded-tile border-2 border-dashed border-border bg-card px-4 py-5 text-center text-[13px] font-medium leading-relaxed text-muted-foreground">
               no notes yet. your thoughts are safe here — no ads, no targeting, no sharing.
             </p>
           ) : (
@@ -159,13 +150,13 @@ export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
                   <button
                     type="button"
                     onClick={() => startEdit(note.id)}
-                    className="w-full rounded-tile border border-border bg-background px-3.5 py-3 text-left transition hover:bg-muted"
+                    className="w-full rounded-tile border-2 border-border bg-card px-3.5 py-3 text-left transition hover:bg-muted"
                   >
-                    <span className="block truncate text-sm font-bold">{note.title}</span>
-                    <span className="mt-0.5 line-clamp-2 block text-pretty text-[12.5px] leading-snug text-muted-foreground">
+                    <span className="block truncate text-[14px] font-bold">{note.title}</span>
+                    <span className="mt-0.5 line-clamp-2 block text-pretty text-[12.5px] font-medium leading-snug text-muted-foreground">
                       {note.body || 'empty note'}
                     </span>
-                    <span className="mt-1.5 block text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span className="mt-1.5 block text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground">
                       edited {new Date(note.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                     </span>
                   </button>
@@ -183,13 +174,7 @@ export function NotesSheet({ open, onClose, notify }: NotesSheetProps) {
 /* Money — protected surface, no ads, safe minor-unit amounts          */
 /* ------------------------------------------------------------------ */
 
-interface MoneySheetProps {
-  open: boolean
-  onClose: () => void
-  notify: (message: string) => void
-}
-
-export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
+export function MoneySheet({ open, onClose, notify }: SheetProps) {
   const { state, actions } = useSideQuest()
   const [type, setType] = useState<'expense' | 'income'>('expense')
   const [amount, setAmount] = useState('')
@@ -234,12 +219,7 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
       return
     }
     setError('')
-    actions.addMoneyEntry({
-      type,
-      amountMinor: Math.round(parsed * 100),
-      category: category.trim() || 'misc',
-      note,
-    })
+    actions.addMoneyEntry({ type, amountMinor: Math.round(parsed * 100), category: category.trim() || 'misc', note })
     setAmount('')
     setNote('')
     setCategory('')
@@ -247,27 +227,21 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
   }
 
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title="money"
-      eyebrow="private · no ads · never used for targeting"
-      surface="money"
-    >
+    <Sheet open={open} onClose={onClose} title="money" eyebrow="private · no ads · never used for targeting" surface="money">
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-tile border border-border bg-background p-3.5">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted-foreground">spent this month</p>
-          <p className="sq-display mt-1 text-2xl tabular-nums">{formatMoney(monthTotals.spent)}</p>
+        <div className="rounded-tile bg-coral p-3.5 text-coral-ink">
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] opacity-70">spent this month</p>
+          <p className="sq-display mt-1 text-[24px] tabular-nums">{formatMoney(monthTotals.spent)}</p>
         </div>
-        <div className="rounded-tile border border-border bg-background p-3.5">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted-foreground">money in this month</p>
-          <p className="sq-display mt-1 text-2xl tabular-nums">{formatMoney(monthTotals.income)}</p>
+        <div className="rounded-tile bg-lime p-3.5 text-lime-ink">
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] opacity-70">money in this month</p>
+          <p className="sq-display mt-1 text-[24px] tabular-nums">{formatMoney(monthTotals.income)}</p>
         </div>
       </div>
 
-      <form onSubmit={submit} className="mt-4 flex flex-col gap-3 rounded-tile border border-border bg-background p-3.5" noValidate>
+      <form onSubmit={submit} className="mt-4 flex flex-col gap-3 rounded-tile border-2 border-border bg-card p-3.5" noValidate>
         <fieldset>
-          <legend className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">type</legend>
+          <legend className={labelClass}>type</legend>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             {(['expense', 'income'] as const).map((option) => (
               <button
@@ -276,10 +250,8 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
                 aria-pressed={type === option}
                 onClick={() => setType(option)}
                 className={cn(
-                  'min-h-11 rounded-btn border text-xs font-bold uppercase tracking-wide transition',
-                  type === option
-                    ? 'border-card-line bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-card-foreground hover:bg-muted',
+                  'min-h-11 rounded-full border-2 border-card-line text-[12px] font-bold uppercase tracking-wide transition',
+                  type === option ? 'bg-lime text-lime-ink' : 'bg-background text-foreground hover:bg-muted',
                 )}
               >
                 {option}
@@ -289,7 +261,7 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
         </fieldset>
 
         <div>
-          <label htmlFor="money-amount" className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+          <label htmlFor="money-amount" className={labelClass}>
             amount (₹)
           </label>
           <input
@@ -300,12 +272,12 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'money-error' : undefined}
             onChange={(event) => setAmount(event.target.value.replace(/[^\d.,]/g, '').slice(0, 12))}
-            className="mt-1 h-12 w-full rounded-tile border border-border bg-card px-3.5 text-sm font-semibold tabular-nums text-card-foreground placeholder:text-muted-foreground"
+            className={cn(inputClass, 'tabular-nums')}
           />
         </div>
 
         <div>
-          <label htmlFor="money-category" className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+          <label htmlFor="money-category" className={labelClass}>
             category
           </label>
           <input
@@ -315,7 +287,7 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
             maxLength={30}
             placeholder="food, transport, fun…"
             onChange={(event) => setCategory(event.target.value)}
-            className="mt-1 h-12 w-full rounded-tile border border-border bg-card px-3.5 text-sm text-card-foreground placeholder:text-muted-foreground"
+            className={inputClass}
           />
           <datalist id="money-categories">
             {CATEGORY_SUGGESTIONS.map((item) => (
@@ -325,7 +297,7 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
         </div>
 
         <div>
-          <label htmlFor="money-note" className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+          <label htmlFor="money-note" className={labelClass}>
             note (optional)
           </label>
           <input
@@ -334,35 +306,32 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
             maxLength={80}
             placeholder="what was it for"
             onChange={(event) => setNote(event.target.value)}
-            className="mt-1 h-12 w-full rounded-tile border border-border bg-card px-3.5 text-sm text-card-foreground placeholder:text-muted-foreground"
+            className={inputClass}
           />
         </div>
 
         {error ? (
-          <p id="money-error" role="alert" className="rounded-tile bg-destructive/20 px-3 py-2 text-[12.5px] font-medium text-foreground">
+          <p id="money-error" role="alert" className="rounded-tile bg-coral px-3 py-2 text-[13px] font-bold text-coral-ink">
             {error}
           </p>
         ) : null}
 
-        <button
-          type="submit"
-          className="min-h-12 rounded-btn bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:brightness-95 active:translate-y-px"
-        >
+        <button type="submit" className="min-h-12 rounded-full bg-lime px-4 text-[14px] font-bold text-lime-ink ring-2 ring-card-line transition hover:brightness-95 active:translate-y-px">
           add entry
         </button>
       </form>
 
       <h3 className="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">recent</h3>
       {state.money.length === 0 ? (
-        <p className="mt-2 rounded-tile border border-dashed border-border px-4 py-4 text-center text-[13px] text-muted-foreground">
+        <p className="mt-2 rounded-tile border-2 border-dashed border-border px-4 py-4 text-center text-[13px] text-muted-foreground">
           nothing tracked yet. awareness, not judgement.
         </p>
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
           {state.money.slice(0, 30).map((entry) => (
-            <li key={entry.id} className="flex items-center gap-3 rounded-tile border border-border bg-background px-3.5 py-2.5">
+            <li key={entry.id} className="flex items-center gap-3 rounded-tile border-2 border-border bg-card px-3.5 py-2.5">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">
+                <p className="truncate text-[14px] font-bold">
                   {entry.category}
                   {entry.note ? <span className="font-medium text-muted-foreground"> · {entry.note}</span> : null}
                 </p>
@@ -370,12 +339,7 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
                   {new Date(entry.occurredAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                 </p>
               </div>
-              <p
-                className={cn(
-                  'shrink-0 text-sm font-bold tabular-nums',
-                  entry.type === 'income' && 'text-foreground underline decoration-primary decoration-2 underline-offset-4',
-                )}
-              >
+              <p className={cn('shrink-0 text-[14px] font-bold tabular-nums', entry.type === 'income' && 'underline decoration-lime decoration-[3px] underline-offset-4')}>
                 {entry.type === 'income' ? '+' : '−'}
                 {formatMoney(entry.amountMinor)}
               </p>
@@ -392,6 +356,54 @@ export function MoneySheet({ open, onClose, notify }: MoneySheetProps) {
               </button>
             </li>
           ))}
+        </ul>
+      )}
+    </Sheet>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Events — dates, tests, trips, deadlines                             */
+/* ------------------------------------------------------------------ */
+
+export function EventsSheet({ open, onClose, notify }: SheetProps) {
+  const { state, actions } = useSideQuest()
+  const sorted = useMemo(() => [...state.events].sort((a, b) => a.startsAt.localeCompare(b.startsAt)), [state.events])
+
+  return (
+    <Sheet open={open} onClose={onClose} title="events" eyebrow="dates, tests, trips, deadlines" surface="dialog">
+      {sorted.length === 0 ? (
+        <p className="rounded-tile border-2 border-dashed border-border px-4 py-5 text-center text-[13px] leading-relaxed text-muted-foreground">
+          nothing on the calendar. add one from the + menu when something has a date.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {sorted.map((event) => {
+            const date = new Date(event.startsAt)
+            const upcoming = date.getTime() >= Date.now()
+            return (
+              <li key={event.id} className={cn('flex items-center gap-3 rounded-tile border-2 border-card-line px-3.5 py-3', upcoming ? 'bg-lavender text-lavender-ink' : 'bg-muted text-muted-foreground')}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-bold">{event.title}</p>
+                  <p className="text-[12px] font-semibold opacity-75">
+                    {date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', weekday: 'short' })} ·{' '}
+                    {date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Delete event: ${event.title}`}
+                  onClick={() => {
+                    actions.deleteEvent(event.id)
+                    notify('event deleted.')
+                  }}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full transition hover:bg-background/40"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              </li>
+            )
+          })}
         </ul>
       )}
     </Sheet>

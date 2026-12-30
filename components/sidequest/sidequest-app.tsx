@@ -1,16 +1,21 @@
 'use client'
 
-import { BarChart3, Compass, House, Plus, User } from 'lucide-react'
+import { ChartColumn, Flag, House, Plus, User } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AdConsentManager } from '@/components/ads/ad-consent-manager'
+import { localDateKey } from '@/lib/sidequest/plan'
+import { buildNudges, useSideQuest } from '@/lib/sidequest/store'
 import { cn } from '@/lib/utils'
 
-import { CreateSheet, type CreateKind } from './create-sheet'
+import { CreateScreen, type CreateKind } from './create-screen'
+import { CrownDoodle, ScribbleDoodle } from './doodles'
 import { FocusTimer } from './focus-timer'
 import { HomeScreen } from './home-screen'
-import { MoneySheet, NotesSheet } from './library-panels'
+import { EventsSheet, MoneySheet, NotesSheet } from './library-panels'
+import { Mascot } from './mascot'
 import { MeScreen } from './me-screen'
+import { Onboarding } from './onboarding'
 import { QuestsScreen } from './quests-screen'
 import { RecapScreen } from './recap-screen'
 import { SettingsSheet } from './settings-sheet'
@@ -18,29 +23,32 @@ import { SettingsSheet } from './settings-sheet'
 type Tab = 'home' | 'quests' | 'recap' | 'me'
 
 const NAV_ITEMS: { tab: Tab; label: string; icon: typeof House }[] = [
-  { tab: 'home', label: 'home', icon: House },
-  { tab: 'quests', label: 'quests', icon: Compass },
-  { tab: 'recap', label: 'recap', icon: BarChart3 },
-  { tab: 'me', label: 'me', icon: User },
+  { tab: 'home', label: 'Home', icon: House },
+  { tab: 'quests', label: 'Quests', icon: Flag },
+  { tab: 'recap', label: 'Recap', icon: ChartColumn },
+  { tab: 'me', label: 'Me', icon: User },
 ]
 
 const STICKERS = ['plan', 'do', 'crash', 'recover', 'repeat']
 
 export function SideQuestApp() {
+  const { state, hydrated, actions } = useSideQuest()
   const [tab, setTab] = useState<Tab>('home')
   const [createOpen, setCreateOpen] = useState(false)
   const [createKind, setCreateKind] = useState<CreateKind | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
   const [moneyOpen, setMoneyOpen] = useState(false)
+  const [eventsOpen, setEventsOpen] = useState(false)
   const [focus, setFocus] = useState<{ key: number; label?: string } | null>(null)
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const notify = useCallback((message: string) => {
     setToast({ id: Date.now(), message })
     if (toastTimer.current !== undefined) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 3600)
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200)
   }, [])
 
   useEffect(() => {
@@ -49,14 +57,46 @@ export function SideQuestApp() {
     }
   }, [])
 
+  // Daily browser nudge: fires once at the chosen local time while the tab is open.
+  useEffect(() => {
+    if (!hydrated || !state.onboarded || !state.answers.nudgeTime) return
+    const time = state.answers.nudgeTime
+    const tick = () => {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+      const now = new Date()
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      if (hhmm !== time) return
+      const today = localDateKey(now)
+      try {
+        if (window.localStorage.getItem('sidequest.nudge.sent') === today) return
+        window.localStorage.setItem('sidequest.nudge.sent', today)
+      } catch {
+        // Storage blocked — the notification still fires once per mount.
+      }
+      const nudges = buildNudges(state, now)
+      const body = nudges[0]?.text ?? 'your daily quests are live. pick one tiny thing.'
+      try {
+        new Notification('SideQuest — your arc is waiting', { body })
+      } catch {
+        // Some browsers require a service worker for notifications.
+      }
+    }
+    tick()
+    const interval = window.setInterval(tick, 30_000)
+    return () => window.clearInterval(interval)
+  }, [hydrated, state])
+
   const changeTab = (next: Tab) => {
     setTab(next)
-    window.scrollTo({ top: 0 })
+    setCreateOpen(false)
+    setCreateKind(null)
+    scrollRef.current?.scrollTo({ top: 0 })
   }
 
   const openCreate = (kind: CreateKind | null = null) => {
     setCreateKind(kind)
     setCreateOpen(true)
+    scrollRef.current?.scrollTo({ top: 0 })
   }
 
   const openFocus = (label?: string) => {
@@ -64,110 +104,162 @@ export function SideQuestApp() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background font-sans text-foreground">
-      <a
-        href="#sidequest-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-primary-foreground"
-      >
-        Skip to content
-      </a>
-
-      <header className="mx-auto hidden w-full max-w-[1040px] items-center justify-between gap-6 px-8 pb-5 pt-7 lg:flex">
-        <p className="sq-display text-[28px] leading-none">
-          sidequest
-          <span className="ml-1.5 align-top font-sans text-[10px] font-bold tracking-[0.22em] text-muted-foreground">
-            2027
+    <div className="flex min-h-dvh flex-col items-center bg-backdrop font-sans text-foreground lg:justify-center lg:py-6">
+      {/* Poster header — only where there is room for it. */}
+      <header className="hidden w-full max-w-[900px] shrink-0 flex-col items-center px-6 pb-5 lg:flex">
+        <div className="flex items-end gap-2">
+          <span className="sq-display relative text-[64px] leading-none tracking-[-0.04em]">
+            <span className="sq-highlight">SIDE</span>QUEST
           </span>
-        </p>
-        <ul className="flex items-center gap-2" aria-label="SideQuest mantra">
+          <CrownDoodle className="mb-1 h-12 w-16 -rotate-6 sq-wiggle" />
+        </div>
+        <p className="mt-1 text-[12px] font-bold uppercase tracking-[0.34em] text-foreground">the gen z planner for real life</p>
+        <ul className="mt-4 flex items-center gap-2" aria-label="SideQuest mantra">
           {STICKERS.map((word, index) => (
             <li
               key={word}
               className={cn(
-                'rounded-full border border-card-line px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em]',
-                index === 1 ? 'sq-tape -rotate-2' : 'bg-card text-card-foreground',
+                'rounded-md px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] text-lime-ink',
+                index % 2 === 0 ? 'bg-lime -rotate-3' : 'bg-card rotate-2',
               )}
             >
-              {word}
+              {word} ✓
             </li>
           ))}
         </ul>
+        <ScribbleDoodle className="mt-3 text-lime" />
       </header>
 
-      <main id="sidequest-main" className="mx-auto w-full max-w-[560px] flex-1 px-4 pb-12 pt-5 sm:px-5">
-        {tab === 'home' ? (
-          <HomeScreen onStartFocus={() => openFocus()} onOpenSettings={() => setSettingsOpen(true)} notify={notify} />
-        ) : null}
-        {tab === 'quests' ? (
-          <QuestsScreen notify={notify} onCreateQuest={() => openCreate('quest')} onStartFocus={(label) => openFocus(label)} />
-        ) : null}
-        {tab === 'recap' ? <RecapScreen notify={notify} /> : null}
-        {tab === 'me' ? (
-          <MeScreen
-            onOpenSettings={() => setSettingsOpen(true)}
-            onOpenNotes={() => setNotesOpen(true)}
-            onOpenMoney={() => setMoneyOpen(true)}
-            notify={notify}
+      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-background sm:h-[min(900px,calc(100dvh-2rem))] sm:rounded-[44px] sm:border-[3px] sm:border-card-line sm:shadow-[0_34px_90px_-34px_rgba(24,12,64,0.55)] lg:h-[min(900px,calc(100dvh-232px))]">
+        {!hydrated ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background" aria-label="Loading SideQuest">
+            <Mascot variant="crown" className="w-24" />
+            <p className="sq-display text-[22px]">sidequest</p>
+          </div>
+        ) : !state.onboarded ? (
+          <Onboarding
+            onComplete={(answers) => {
+              actions.completeOnboarding(answers)
+              setTab('home')
+            }}
           />
-        ) : null}
-      </main>
+        ) : (
+          <>
+            <a
+              href="#sidequest-main"
+              className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[80] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-primary-foreground"
+            >
+              Skip to content
+            </a>
 
-      <nav
-        aria-label="Primary"
-        className="sticky bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85"
-      >
-        <div className="mx-auto flex w-full max-w-[560px] items-end gap-1 px-3 pb-[calc(0.45rem+env(safe-area-inset-bottom))] pt-1.5 sm:px-5">
-          {NAV_ITEMS.slice(0, 2).map((item) => (
-            <NavButton key={item.tab} item={item} active={tab === item.tab} onSelect={() => changeTab(item.tab)} />
-          ))}
+            <main
+              id="sidequest-main"
+              ref={scrollRef}
+              className={cn(
+                'sq-no-scrollbar min-h-0 flex-1 overflow-y-auto',
+                createOpen ? 'bg-foreground text-background' : 'bg-background',
+              )}
+            >
+              {createOpen ? (
+                <CreateScreen
+                  initialKind={createKind}
+                  onClose={() => {
+                    setCreateOpen(false)
+                    setCreateKind(null)
+                  }}
+                  notify={notify}
+                />
+              ) : tab === 'home' ? (
+                <HomeScreen
+                  onStartFocus={() => openFocus()}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onGoQuests={() => changeTab('quests')}
+                  notify={notify}
+                />
+              ) : tab === 'quests' ? (
+                <QuestsScreen notify={notify} onCreateQuest={() => openCreate('quest')} onStartFocus={(label) => openFocus(label)} />
+              ) : tab === 'recap' ? (
+                <RecapScreen notify={notify} />
+              ) : (
+                <MeScreen
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onOpenCreate={(kind) => openCreate(kind)}
+                  onOpenNotes={() => setNotesOpen(true)}
+                  onOpenMoney={() => setMoneyOpen(true)}
+                  onOpenEvents={() => setEventsOpen(true)}
+                  notify={notify}
+                />
+              )}
+            </main>
 
-          <button
-            type="button"
-            onClick={() => openCreate(null)}
-            aria-label="Create something new"
-            className="flex min-w-[58px] flex-1 flex-col items-center gap-1"
+            <nav
+              aria-label="Primary"
+              className={cn(
+                'relative z-30 shrink-0 border-t-2 pb-[env(safe-area-inset-bottom)] transition-colors',
+                createOpen ? 'border-background/15 bg-foreground text-background' : 'border-transparent bg-background text-foreground',
+              )}
+            >
+              <div className="flex items-end gap-1 px-3 pb-2 pt-2">
+                {NAV_ITEMS.slice(0, 2).map((item) => (
+                  <NavButton key={item.tab} item={item} active={!createOpen && tab === item.tab} dark={createOpen} onSelect={() => changeTab(item.tab)} />
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (createOpen) {
+                      setCreateOpen(false)
+                      setCreateKind(null)
+                    } else {
+                      openCreate(null)
+                    }
+                  }}
+                  aria-label={createOpen ? 'Close create' : 'Create something new'}
+                  aria-expanded={createOpen}
+                  className="flex min-h-[58px] min-w-[58px] flex-1 flex-col items-center justify-center gap-1"
+                >
+                  <span
+                    className={cn(
+                      'flex size-12 items-center justify-center rounded-full transition active:translate-y-px',
+                      createOpen ? 'bg-lime text-lime-ink' : 'bg-foreground text-background',
+                    )}
+                  >
+                    <Plus className={cn('size-6 transition-transform', createOpen && 'rotate-45')} strokeWidth={2.8} aria-hidden="true" />
+                  </span>
+                  <span className="sr-only">Create</span>
+                </button>
+
+                {NAV_ITEMS.slice(2).map((item) => (
+                  <NavButton key={item.tab} item={item} active={!createOpen && tab === item.tab} dark={createOpen} onSelect={() => changeTab(item.tab)} />
+                ))}
+              </div>
+            </nav>
+          </>
+        )}
+
+        {toast ? (
+          <div
+            key={toast.id}
+            role="status"
+            aria-live="polite"
+            className="sq-rise pointer-events-none absolute inset-x-0 bottom-[88px] z-[40] mx-auto w-fit max-w-[calc(100%-2rem)] rounded-full border-2 border-card-line bg-foreground px-4 py-2.5 text-center text-[13px] font-bold text-background shadow-lg"
           >
-            <span className="flex size-12 -translate-y-1 items-center justify-center rounded-2xl border border-card-line bg-foreground text-background shadow-md transition hover:opacity-90 active:translate-y-0">
-              <Plus className="size-5" aria-hidden="true" />
-            </span>
-            <span className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-muted-foreground">create</span>
-          </button>
+            {toast.message}
+          </div>
+        ) : null}
+      </div>
 
-          {NAV_ITEMS.slice(2).map((item) => (
-            <NavButton key={item.tab} item={item} active={tab === item.tab} onSelect={() => changeTab(item.tab)} />
-          ))}
-        </div>
-      </nav>
-
-      <CreateSheet
-        open={createOpen}
-        initialKind={createKind}
-        onClose={() => {
-          setCreateOpen(false)
-          setCreateKind(null)
-        }}
-        notify={notify}
-      />
-      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} notify={notify} />
-      <NotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} notify={notify} />
-      <MoneySheet open={moneyOpen} onClose={() => setMoneyOpen(false)} notify={notify} />
-
-      {focus ? (
-        <FocusTimer key={focus.key} initialLabel={focus.label} onClose={() => setFocus(null)} notify={notify} />
+      {state.onboarded ? (
+        <>
+          <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} notify={notify} />
+          <NotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} notify={notify} />
+          <MoneySheet open={moneyOpen} onClose={() => setMoneyOpen(false)} notify={notify} />
+          <EventsSheet open={eventsOpen} onClose={() => setEventsOpen(false)} notify={notify} />
+          {focus ? <FocusTimer key={focus.key} initialLabel={focus.label} onClose={() => setFocus(null)} notify={notify} /> : null}
+        </>
       ) : null}
 
       <AdConsentManager />
-
-      {toast ? (
-        <div
-          key={toast.id}
-          role="status"
-          aria-live="polite"
-          className="sq-rise pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+96px)] z-[70] mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-full border border-card-line bg-foreground px-4 py-2.5 text-center text-[13px] font-semibold text-background shadow-lg"
-        >
-          {toast.message}
-        </div>
-      ) : null}
     </div>
   )
 }
@@ -175,10 +267,12 @@ export function SideQuestApp() {
 function NavButton({
   item,
   active,
+  dark,
   onSelect,
 }: {
   item: (typeof NAV_ITEMS)[number]
   active: boolean
+  dark: boolean
   onSelect: () => void
 }) {
   const Icon = item.icon
@@ -187,20 +281,21 @@ function NavButton({
       type="button"
       onClick={onSelect}
       aria-current={active ? 'page' : undefined}
-      className="group flex min-h-[58px] min-w-[58px] flex-1 flex-col items-center gap-1 py-0.5"
+      className="group flex min-h-[58px] min-w-[58px] flex-1 flex-col items-center justify-center gap-0.5"
     >
       <span
         className={cn(
-          'flex h-8 w-14 items-center justify-center rounded-full transition',
-          active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
+          'flex h-8 w-12 items-center justify-center rounded-full transition',
+          active ? 'bg-lime text-lime-ink' : dark ? 'text-background/70 group-hover:bg-background/10' : 'text-foreground/70 group-hover:bg-muted',
         )}
       >
-        <Icon className="size-[18px]" aria-hidden="true" />
+        <Icon className="size-[21px]" strokeWidth={2.4} aria-hidden="true" />
       </span>
       <span
         className={cn(
-          'text-[10.5px] font-bold uppercase tracking-[0.08em]',
-          active ? 'text-foreground' : 'text-muted-foreground',
+          'text-[10.5px] font-bold',
+          active ? 'text-foreground' : dark ? 'text-background/70' : 'text-muted-foreground',
+          active && 'text-foreground',
         )}
       >
         {item.label}

@@ -66,7 +66,7 @@ export function Sheet({
         aria-label="Close"
         tabIndex={-1}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-black/55 backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-foreground/45 backdrop-blur-[2px]"
       />
       <div
         ref={dialogRef}
@@ -75,16 +75,14 @@ export function Sheet({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          'sq-sheet-in relative z-10 max-h-[92dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] border border-card-line bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-card-foreground shadow-[0_-18px_50px_-20px_rgba(0,0,0,0.45)] outline-none sm:rounded-[28px] sm:pb-5',
+          'sq-sheet-in relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[30px] border-2 border-card-line bg-background p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-foreground shadow-[0_-18px_50px_-20px_rgba(0,0,0,0.45)] outline-none sm:rounded-[30px] sm:pb-5',
           className,
         )}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            {eyebrow ? (
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">{eyebrow}</p>
-            ) : null}
-            <h2 id={titleId} className={cn('sq-display text-xl text-balance', hideTitle && 'sr-only')}>
+            {eyebrow ? <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">{eyebrow}</p> : null}
+            <h2 id={titleId} className={cn('sq-display text-[22px] text-balance', hideTitle && 'sr-only')}>
               {title}
             </h2>
           </div>
@@ -92,9 +90,9 @@ export function Sheet({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex size-11 shrink-0 items-center justify-center rounded-full border border-card-line bg-background text-foreground transition hover:bg-muted active:translate-y-px"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full border-2 border-card-line bg-card text-foreground transition hover:bg-muted active:translate-y-px"
           >
-            <X className="size-4" aria-hidden="true" />
+            <X className="size-5" strokeWidth={2.6} aria-hidden="true" />
           </button>
         </div>
         {children}

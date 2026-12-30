@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import { XP_RULES, useSideQuest } from '@/lib/sidequest/store'
 import { cn } from '@/lib/utils'
 
+import { Mascot } from './mascot'
+
 const DURATIONS = [15, 25, 45] as const
 
 interface FocusTimerProps {
@@ -99,33 +101,36 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
       data-surface="focus_timer"
       className="fixed inset-0 z-[60] overflow-y-auto bg-background text-foreground"
     >
-      <div className="mx-auto flex min-h-full w-full max-w-[560px] flex-col px-5 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex min-h-full w-full max-w-[430px] flex-col px-5 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <header className="flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2 rounded-full bg-primary px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-primary-foreground">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-lime px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-lime-ink">
             focus mode
           </span>
           <button
             type="button"
             onClick={endSession}
             aria-label={completed ? 'Close focus mode' : 'End focus session and close'}
-            className="flex size-11 items-center justify-center rounded-full border border-card-line bg-card text-card-foreground transition hover:bg-muted active:translate-y-px"
+            className="flex size-11 items-center justify-center rounded-full border-2 border-card-line bg-card text-foreground transition hover:bg-muted active:translate-y-px"
           >
-            <X className="size-4" aria-hidden="true" />
+            <X className="size-5" strokeWidth={2.6} aria-hidden="true" />
           </button>
         </header>
 
-        <div className="mt-6">
-          <h1 className="sq-display text-pretty text-[32px] sm:text-[40px]">
-            {completed ? 'session logged. look at you.' : "we're locking in."}
-          </h1>
-          <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-            {completed
-              ? `future-you says thanks. +${XP_RULES.focus} XP for a full session.`
-              : 'one thing. one timer. no ads here, ever.'}
-          </p>
+        <div className="mt-5 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="sq-display text-pretty text-[32px] leading-[0.98] sm:text-[36px]">
+              {completed ? 'session logged. look at you.' : "we're locking in."}
+            </h1>
+            <p className="mt-2 text-[13px] font-medium leading-relaxed text-muted-foreground">
+              {completed
+                ? `future-you says thanks. +${XP_RULES.focus} XP for a full session.`
+                : 'one thing. one timer. no ads here, ever.'}
+            </p>
+          </div>
+          <Mascot variant={completed ? 'cheer' : 'crown'} className="w-[86px] shrink-0" />
         </div>
 
-        <div className="mt-5">
+        <div className="mt-4">
           <label htmlFor="focus-label" className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
             what are we doing?
           </label>
@@ -135,21 +140,21 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
             maxLength={60}
             disabled={completed}
             onChange={(event) => setLabel(event.target.value)}
-            className="mt-1.5 h-12 w-full rounded-tile border border-card-line bg-card px-3.5 text-sm font-semibold text-card-foreground disabled:opacity-70"
+            className="mt-1.5 h-13 w-full rounded-full border-2 border-card-line bg-card px-4 text-[14px] font-semibold text-card-foreground disabled:opacity-70"
           />
         </div>
 
-        <div className="mt-6 flex justify-center">
-          <div className="relative flex size-[272px] items-center justify-center sm:size-[288px]">
+        <div className="mt-5 flex justify-center">
+          <div className="relative flex size-[260px] items-center justify-center">
             <svg viewBox="0 0 272 272" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
-              <circle cx="136" cy="136" r={radius} fill="none" stroke="var(--border)" strokeWidth="14" />
+              <circle cx="136" cy="136" r={radius} fill="none" stroke="var(--sunk)" strokeWidth="16" />
               <circle
                 cx="136"
                 cy="136"
                 r={radius}
                 fill="none"
-                stroke="var(--primary)"
-                strokeWidth="14"
+                stroke="var(--lime)"
+                strokeWidth="16"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={circumference * (1 - progress)}
@@ -157,24 +162,20 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
               />
             </svg>
             <div className="flex flex-col items-center">
-              <p className="sq-display text-[58px] leading-none tabular-nums sm:text-[64px]" aria-hidden="true">
+              <p className="sq-display text-[58px] leading-none tabular-nums" aria-hidden="true">
                 {formatClock(remaining)}
               </p>
               <p className="sr-only" role="status">
-                {completed
-                  ? 'Focus session complete'
-                  : running
-                    ? 'Focus timer running'
-                    : 'Focus timer paused'}
+                {completed ? 'Focus session complete' : running ? 'Focus timer running' : 'Focus timer paused'}
               </p>
-              <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <p className="mt-2 rounded-full bg-lime px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-lime-ink">
                 {completed ? 'complete' : `${Math.ceil(remaining / 60)} min left`}
               </p>
             </div>
           </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-3 gap-2" role="group" aria-label="Session length">
+        <div className="mt-5 grid grid-cols-3 gap-2" role="group" aria-label="Session length">
           {DURATIONS.map((value) => (
             <button
               key={value}
@@ -183,10 +184,8 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
               disabled={completed}
               onClick={() => selectDuration(value)}
               className={cn(
-                'min-h-11 rounded-btn border text-sm font-bold transition active:translate-y-px disabled:opacity-50',
-                duration === value
-                  ? 'border-card-line bg-primary text-primary-foreground'
-                  : 'border-border bg-card text-card-foreground hover:bg-muted',
+                'min-h-11 rounded-full border-2 border-card-line text-[14px] font-bold transition active:translate-y-px disabled:opacity-50',
+                duration === value ? 'bg-lime text-lime-ink' : 'bg-card text-foreground hover:bg-muted',
               )}
             >
               {value} min
@@ -199,9 +198,9 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-btn bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:brightness-95 active:translate-y-px"
+              className="inline-flex min-h-13 items-center justify-center gap-2 rounded-full bg-lime px-4 text-[15px] font-bold text-lime-ink ring-2 ring-card-line transition hover:brightness-95 active:translate-y-px"
             >
-              <Check className="size-4" aria-hidden="true" />
+              <Check className="size-4" strokeWidth={3} aria-hidden="true" />
               back to sidequest
             </button>
           ) : (
@@ -209,7 +208,7 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
               <button
                 type="button"
                 onClick={() => setRunning((value) => !value)}
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-btn bg-foreground px-4 text-sm font-bold text-background transition hover:opacity-90 active:translate-y-px"
+                className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-foreground px-4 text-[15px] font-bold text-background transition hover:opacity-90 active:translate-y-px"
               >
                 {running ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
                 {running ? 'pause' : elapsed > 0 ? 'resume' : 'start'}
@@ -217,7 +216,7 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
               <button
                 type="button"
                 onClick={endSession}
-                className="min-h-11 rounded-btn border border-card-line bg-card px-4 text-xs font-bold uppercase tracking-wide text-card-foreground transition hover:bg-muted active:translate-y-px"
+                className="min-h-11 rounded-full border-2 border-card-line bg-card px-4 text-[12px] font-bold uppercase tracking-wide text-foreground transition hover:bg-muted active:translate-y-px"
               >
                 end session
               </button>
@@ -225,7 +224,7 @@ export function FocusTimer({ initialLabel, onClose, notify }: FocusTimerProps) {
           )}
         </div>
 
-        <p className="mt-4 text-center text-[11.5px] leading-snug text-muted-foreground">
+        <p className="mt-4 text-center text-[12px] font-medium leading-snug text-muted-foreground">
           {`XP is only awarded after the full ${duration}-minute session. Ending early logs your minutes without XP.`}
         </p>
       </div>
