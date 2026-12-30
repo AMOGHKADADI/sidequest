@@ -23,6 +23,7 @@ import {
   type DailyQuest,
   type OnboardingAnswers,
 } from './plan'
+import { analyzeWinAnswer, isWinAnswerAnalysis, type WinInterpretation } from './win-interview'
 
 export const STATE_STORAGE_KEY = 'sidequest.state.v3'
 
@@ -80,6 +81,8 @@ export interface Goal {
   why: string
   pinned?: boolean
   source: 'plan' | 'user'
+  /** Structured reading of the confirmed win answer. Present on the pinned goal. */
+  interpretation?: WinInterpretation
   milestones: Milestone[]
   createdAt: string
 }
@@ -695,6 +698,7 @@ function buildGoals(answers: OnboardingAnswers): Goal[] {
     title: seed.title,
     why: seed.why,
     pinned: seed.pinned,
+    interpretation: seed.interpretation,
     source: 'plan' as const,
     milestones: seed.milestones.map((title, index) => ({ id: `${seed.id}-ms-${index}`, title, done: false })),
     createdAt: now,
@@ -708,10 +712,14 @@ function loadState(): SideQuestState {
     if (!raw) return initial
     const parsed = JSON.parse(raw) as Partial<SideQuestState>
     if (!parsed || parsed.version !== 3) return initial
+    const storedAnswers = { ...EMPTY_ANSWERS, ...(parsed.answers ?? {}) }
+    const answers: OnboardingAnswers = isWinAnswerAnalysis(storedAnswers.winAnalysis)
+      ? storedAnswers
+      : { ...storedAnswers, winAnalysis: undefined }
     return {
       ...initial,
       onboarded: parsed.onboarded === true,
-      answers: { ...EMPTY_ANSWERS, ...(parsed.answers ?? {}) },
+      answers,
       goals: Array.isArray(parsed.goals) ? parsed.goals : [],
       completions: parsed.completions && typeof parsed.completions === 'object' ? parsed.completions : {},
       userQuests: Array.isArray(parsed.userQuests) ? parsed.userQuests : [],
@@ -754,10 +762,14 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
     () => ({
       completeOnboarding: (answers) =>
         setState((prev) => {
+          const domains = answers.domains.length > 0 ? answers.domains : (['study'] as DomainId[])
+          const win = answers.win.trim().slice(0, 160)
           const clean: OnboardingAnswers = {
             name: answers.name.trim().slice(0, 24) || 'legend',
-            domains: answers.domains.length > 0 ? answers.domains : ['study'],
-            win: answers.win.trim().slice(0, 160),
+            domains,
+            win,
+            // Always re-derived from the confirmed text — stored input is never trusted.
+            winAnalysis: analyzeWinAnswer(win),
             timeBudget: answers.timeBudget,
             status: answers.status.trim().slice(0, 24) || 'trying',
             extra: answers.extra.trim().slice(0, 240),

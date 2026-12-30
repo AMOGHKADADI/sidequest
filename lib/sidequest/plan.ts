@@ -7,6 +7,13 @@ import {
   type DomainId,
   type QuestTemplate,
 } from './library'
+import {
+  analyzeWinAnswer,
+  interpretationOf,
+  isWinAnswerAnalysis,
+  type WinAnswerAnalysis,
+  type WinInterpretation,
+} from './win-interview'
 
 /* ------------------------------------------------------------------ */
 /* Onboarding answers                                                  */
@@ -19,6 +26,12 @@ export interface OnboardingAnswers {
   domains: DomainId[]
   /** Q3 — what winning 2027 looks like, in their own words. */
   win: string
+  /**
+   * Structured reading of `win`, derived from the confirmed text when onboarding
+   * completes. Optional so answers saved before this feature still load. It never
+   * replaces `win` — the user's exact words remain the source of truth.
+   */
+  winAnalysis?: WinAnswerAnalysis
   /** Q4 — realistic minutes per day. Decides how many daily quests are dealt. */
   timeBudget: TimeBudget
   /** Q5 — the "currently:" status pill. */
@@ -197,6 +210,8 @@ export interface PlanGoalSeed {
   why: string
   milestones: string[]
   pinned?: boolean
+  /** Present on the pinned goal: validated reading of the confirmed win answer. */
+  interpretation?: WinInterpretation
 }
 
 interface DomainPlan {
@@ -463,12 +478,19 @@ export function generatePlan(answers: OnboardingAnswers): PlanGoalSeed[] {
   const win = cleanText(answers.win)
   if (win.length >= 3) {
     const domain = detectDomain(`${answers.win} ${answers.extra}`) ?? domains[0]
+    // Use the stored reading only when it was derived from this exact text;
+    // otherwise re-derive so downstream planning never sees stale data.
+    const analysis =
+      isWinAnswerAnalysis(answers.winAnalysis) && cleanText(answers.winAnalysis.original) === win
+        ? answers.winAnalysis
+        : analyzeWinAnswer(win)
     goals.unshift({
       id: 'plan-pinned',
       domain,
       title: shorten(win, 72),
       why: 'your words. we are holding you to it.',
       pinned: true,
+      interpretation: interpretationOf(analysis),
       milestones: [
         'make the first tiny move today',
         'do it twice in one week',

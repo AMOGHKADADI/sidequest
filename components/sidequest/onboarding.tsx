@@ -13,11 +13,13 @@ import {
   localDateKey,
   type OnboardingAnswers,
 } from '@/lib/sidequest/plan'
+import { WIN_MAX_LENGTH } from '@/lib/sidequest/win-interview'
 import { cn } from '@/lib/utils'
 
 import { CrownDoodle } from './doodles'
 import { Mascot } from './mascot'
 import { QuestIconView } from './quest-icon'
+import { WinAnswerCheck, WinCoach } from './win-coach'
 
 type Step = 'name' | 'domains' | 'win' | 'time' | 'status' | 'extra' | 'nudge' | 'plan'
 
@@ -63,6 +65,14 @@ export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAns
 
   const back = () => {
     if (stepIndex > 0) go(ORDER[stepIndex - 1], -1)
+  }
+
+  const focusWinField = () => {
+    const field = document.getElementById('ob-win')
+    if (!(field instanceof HTMLTextAreaElement)) return
+    field.focus()
+    const end = field.value.length
+    field.setSelectionRange(end, end)
   }
 
   const toggleDomain = (domain: DomainId) => {
@@ -216,12 +226,14 @@ export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAns
                 id="ob-win"
                 value={answers.win}
                 rows={3}
-                maxLength={160}
+                maxLength={WIN_MAX_LENGTH}
                 autoFocus
                 onChange={(event) => patch({ win: event.target.value })}
                 placeholder="say it messy. e.g. get into a good college and stop being tired all the time"
                 className="w-full resize-none rounded-tile border-2 border-card-line bg-card px-4 py-3.5 text-[15px] font-medium leading-relaxed text-foreground placeholder:text-muted-foreground/70"
               />
+              <WinAnswerCheck value={answers.win} onAddDetail={focusWinField} />
+              <WinCoach draft={answers.win} domains={answers.domains} onBackToAnswer={focusWinField} />
               <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">or steal one of these</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {WIN_IDEAS.map((idea) => (
