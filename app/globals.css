@@ -1,0 +1,321 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-archivo-black), 'Arial Black', sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sunk: var(--sunk);
+  --color-card-line: var(--card-line);
+
+  --color-lime: var(--lime);
+  --color-lime-ink: var(--lime-ink);
+  --color-lavender: var(--lavender);
+  --color-lavender-ink: var(--lavender-ink);
+  --color-coral: var(--coral);
+  --color-coral-ink: var(--coral-ink);
+  --color-paper-tone: var(--paper-tone);
+  --color-paper-tone-ink: var(--paper-tone-ink);
+
+  --color-sponsor-bg: var(--sponsor-bg);
+  --color-sponsor-fg: var(--sponsor-fg);
+  --color-sponsor-muted: var(--sponsor-muted);
+  --color-sponsor-plate: var(--sponsor-plate);
+  --color-sponsor-line: var(--sponsor-line);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-card: 1.375rem;
+  --radius-tile: 1.125rem;
+  --radius-btn: 1rem;
+}
+
+:root {
+  color-scheme: light;
+  --radius: 1.125rem;
+
+  --background: #f7f5f0;
+  --foreground: #111111;
+  --card: #ffffff;
+  --card-foreground: #111111;
+  --popover: #ffffff;
+  --popover-foreground: #111111;
+  --primary: #d8ff38;
+  --primary-foreground: #111111;
+  --secondary: #cbb8ff;
+  --secondary-foreground: #111111;
+  --muted: #edeae2;
+  --muted-foreground: #5b5b65;
+  --accent: #ebe7dd;
+  --accent-foreground: #111111;
+  --destructive: #ff807b;
+  --destructive-foreground: #111111;
+  --border: #e3e0d9;
+  --input: #cfccc3;
+  --ring: #111111;
+  --sunk: #e9e5da;
+  --card-line: #111111;
+
+  --lime: #d8ff38;
+  --lime-ink: #111111;
+  --lavender: #cbb8ff;
+  --lavender-ink: #111111;
+  --coral: #ff807b;
+  --coral-ink: #111111;
+  --paper-tone: #efece4;
+  --paper-tone-ink: #111111;
+
+  --sponsor-bg: #111111;
+  --sponsor-fg: #fbf8f1;
+  --sponsor-muted: #b9b6ae;
+  --sponsor-plate: #26262a;
+  --sponsor-line: #2f2f35;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #101012;
+  --foreground: #f5f1e8;
+  --card: #1b1b1f;
+  --card-foreground: #f5f1e8;
+  --popover: #1d1d22;
+  --popover-foreground: #f5f1e8;
+  --primary: #d8ff38;
+  --primary-foreground: #111111;
+  --secondary: #33294f;
+  --secondary-foreground: #efe6ff;
+  --muted: #232327;
+  --muted-foreground: #a9a5b0;
+  --accent: #26262b;
+  --accent-foreground: #f5f1e8;
+  --destructive: #ff8b86;
+  --destructive-foreground: #1a0f0e;
+  --border: #2e2e34;
+  --input: #3d3d45;
+  --ring: #d8ff38;
+  --sunk: #2c2c32;
+  --card-line: #3a3a42;
+
+  --lime: #d8ff38;
+  --lime-ink: #111111;
+  --lavender: #b7a2f2;
+  --lavender-ink: #14101f;
+  --coral: #f08984;
+  --coral-ink: #1b0e0d;
+  --paper-tone: #26262b;
+  --paper-tone-ink: #f5f1e8;
+
+  --sponsor-bg: #2b2438;
+  --sponsor-fg: #f7f3ff;
+  --sponsor-muted: #bcb3d2;
+  --sponsor-plate: #1b1726;
+  --sponsor-line: #3d3453;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --background: #101012;
+    --foreground: #f5f1e8;
+    --card: #1b1b1f;
+    --card-foreground: #f5f1e8;
+    --popover: #1d1d22;
+    --popover-foreground: #f5f1e8;
+    --primary: #d8ff38;
+    --primary-foreground: #111111;
+    --secondary: #33294f;
+    --secondary-foreground: #efe6ff;
+    --muted: #232327;
+    --muted-foreground: #a9a5b0;
+    --accent: #26262b;
+    --accent-foreground: #f5f1e8;
+    --destructive: #ff8b86;
+    --destructive-foreground: #1a0f0e;
+    --border: #2e2e34;
+    --input: #3d3d45;
+    --ring: #d8ff38;
+    --sunk: #2c2c32;
+    --card-line: #3a3a42;
+
+    --lime: #d8ff38;
+    --lime-ink: #111111;
+    --lavender: #b7a2f2;
+    --lavender-ink: #14101f;
+    --coral: #f08984;
+    --coral-ink: #1b0e0d;
+    --paper-tone: #26262b;
+    --paper-tone-ink: #f5f1e8;
+
+    --sponsor-bg: #2b2438;
+    --sponsor-fg: #f7f3ff;
+    --sponsor-muted: #bcb3d2;
+    --sponsor-plate: #1b1726;
+    --sponsor-line: #3d3453;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-feature-settings: 'ss01' on, 'cv01' on;
+  }
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    @apply outline-none;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-foreground;
+  }
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+}
+
+@utility sq-highlight {
+  background-image: linear-gradient(
+    transparent 58%,
+    var(--primary) 58%,
+    var(--primary) 94%,
+    transparent 94%
+  );
+  background-repeat: no-repeat;
+  padding-inline: 0.06em;
+  box-decoration-break: clone;
+}
+
+@utility sq-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  line-height: 0.96;
+}
+
+@utility sq-card-shadow {
+  box-shadow: 0 1px 0 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+@utility sq-ink-shadow {
+  box-shadow: 0 2px 0 0 var(--foreground);
+}
+
+@utility sq-tape {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 1px 0 0 color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+
+@keyframes sq-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sq-sheet {
+  from {
+    transform: translateY(3%);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes sq-pop {
+  0% {
+    transform: scale(0.92);
+  }
+  60% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sq-pulse-ring {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.15;
+  }
+}
+
+/* `backwards` (not `both`) so finished animations leave no transform behind —
+   a lingering transform would turn ancestors into containing blocks and trap
+   fixed-position sheets under the sticky nav. */
+.sq-rise {
+  animation: sq-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.sq-sheet-in {
+  animation: sq-sheet 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.sq-pop {
+  animation: sq-pop 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.sq-pulse {
+  animation: sq-pulse-ring 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.sq-no-scrollbar {
+  scrollbar-width: none;
+}
+.sq-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
