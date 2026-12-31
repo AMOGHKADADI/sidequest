@@ -36,7 +36,8 @@ export function authErrorMessage(code: string | null | undefined): string | null
 
 export const GOOGLE_SETUP_STEPS = [
   'Create an OAuth client ID (Web application) in Google Cloud Console → APIs & Services → Credentials.',
-  'Add the app origin to “Authorized JavaScript origins”.',
-  'Add <your-app-origin>/api/auth/google/callback to “Authorized redirect URIs”.',
-  'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the project environment, then redeploy.',
+  'Add your app origin to “Authorized JavaScript origins” (e.g. https://your-app.vercel.app).',
+  'Add <origin>/api/auth/google/callback to “Authorized redirect URIs” — one entry per origin you use, including your production domain and any preview URL.',
+  'On the OAuth consent screen, add your own Google account under “Test users”, or publish the app when you are ready for everyone.',
+  'Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET as project environment variables, then redeploy.',
 ] as const
