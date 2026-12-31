@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/ads.test.ts tests/plan.test.ts tests/win-interview.test.ts"
+    "test": "node --import tsx --test tests/ads.test.ts tests/auth.test.ts tests/plan.test.ts tests/win-interview.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

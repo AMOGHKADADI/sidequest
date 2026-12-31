@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -705,19 +706,17 @@ function buildGoals(answers: OnboardingAnswers): Goal[] {
   }))
 }
 
-function loadState(): SideQuestState {
-  const initial = createInitialState()
+function parseStoredState(raw: string | null): SideQuestState | null {
+  if (!raw) return null
   try {
-    const raw = window.localStorage.getItem(STATE_STORAGE_KEY)
-    if (!raw) return initial
     const parsed = JSON.parse(raw) as Partial<SideQuestState>
-    if (!parsed || parsed.version !== 3) return initial
+    if (!parsed || parsed.version !== 3) return null
     const storedAnswers = { ...EMPTY_ANSWERS, ...(parsed.answers ?? {}) }
     const answers: OnboardingAnswers = isWinAnswerAnalysis(storedAnswers.winAnalysis)
       ? storedAnswers
       : { ...storedAnswers, winAnalysis: undefined }
     return {
-      ...initial,
+      ...createInitialState(),
       onboarded: parsed.onboarded === true,
       answers,
       goals: Array.isArray(parsed.goals) ? parsed.goals : [],
@@ -736,27 +735,93 @@ function loadState(): SideQuestState {
         parsed.recapBestMoments && typeof parsed.recapBestMoments === 'object' ? parsed.recapBestMoments : {},
     }
   } catch {
-    return initial
+    return null
   }
 }
 
-export function SideQuestProvider({ children }: { children: ReactNode }) {
+function readLocalState(key: string): SideQuestState | null {
+  try {
+    return parseStoredState(window.localStorage.getItem(key))
+  } catch {
+    return null
+  }
+}
+
+function withDisplayName(state: SideQuestState, displayName: string): SideQuestState {
+  const name = displayName.trim().slice(0, 40)
+  if (!name || state.answers.name === name) return state
+  return { ...state, answers: { ...state.answers, name } }
+}
+
+async function pushStateToServer(state: SideQuestState): Promise<boolean> {
+  try {
+    const response = await fetch('/api/state', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: state }),
+      credentials: 'same-origin',
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+interface SideQuestProviderProps {
+  children: ReactNode
+  userId: string
+  /** Serialized state saved on the account, or null for a brand-new account. */
+  initialStateJson: string | null
+  /** Account-level display name — the single source for the in-app name. */
+  displayName: string
+}
+
+export function SideQuestProvider({ children, userId, initialStateJson, displayName }: SideQuestProviderProps) {
   const [state, setState] = useState<SideQuestState>(createInitialState)
   const [hydrated, setHydrated] = useState(false)
+  // Per-account cache key so two accounts sharing a device never read each other's data.
+  const storageKey = `${STATE_STORAGE_KEY}:${userId}`
+  // True while device-only progress is being adopted; cleared once the server has it.
+  const legacyPending = useRef(false)
 
   useEffect(() => {
-    setState(loadState())
+    let next = parseStoredState(initialStateJson)
+    if (!next) {
+      next = readLocalState(storageKey)
+      if (!next) {
+        // First account on this device: carry over progress saved before accounts existed.
+        next = readLocalState(STATE_STORAGE_KEY)
+        legacyPending.current = Boolean(next)
+      }
+      if (!next) next = createInitialState()
+    }
+    setState(withDisplayName(next, displayName))
     setHydrated(true)
-  }, [])
+    // Hydrates once per account; later prop refreshes must not overwrite in-flight edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId])
 
   useEffect(() => {
     if (!hydrated) return
     try {
-      window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state))
+      window.localStorage.setItem(storageKey, JSON.stringify(state))
     } catch {
       // Storage unavailable — the session still works in memory.
     }
-  }, [state, hydrated])
+    const timer = window.setTimeout(() => {
+      void pushStateToServer(state).then((saved) => {
+        if (!saved || !legacyPending.current) return
+        // The server holds the adopted copy now; retire the device-only key for the next account.
+        legacyPending.current = false
+        try {
+          window.localStorage.removeItem(STATE_STORAGE_KEY)
+        } catch {
+          // ignore
+        }
+      })
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [state, hydrated, storageKey])
 
   const actions = useMemo<SideQuestActions>(
     () => ({
@@ -765,7 +830,7 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
           const domains = answers.domains.length > 0 ? answers.domains : (['study'] as DomainId[])
           const win = answers.win.trim().slice(0, 160)
           const clean: OnboardingAnswers = {
-            name: answers.name.trim().slice(0, 24) || 'legend',
+            name: answers.name.trim().slice(0, 40) || 'legend',
             domains,
             win,
             // Always re-derived from the confirmed text — stored input is never trusted.
@@ -800,7 +865,7 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
           ...prev,
           answers: {
             ...prev.answers,
-            name: (patch.name ?? prev.answers.name).trim().slice(0, 24) || prev.answers.name,
+            name: (patch.name ?? prev.answers.name).trim().slice(0, 40) || prev.answers.name,
             status: (patch.statusLabel ?? prev.answers.status).trim().slice(0, 24),
           },
         })),
@@ -1027,14 +1092,16 @@ export function SideQuestProvider({ children }: { children: ReactNode }) {
 
       resetAll: () => {
         try {
+          window.localStorage.removeItem(storageKey)
           window.localStorage.removeItem(STATE_STORAGE_KEY)
         } catch {
           // ignore
         }
-        setState(createInitialState())
+        // The account profile (and its display name) survives a data wipe.
+        setState((prev) => withDisplayName(createInitialState(), prev.answers.name))
       },
     }),
-    [],
+    [storageKey],
   )
 
   const value = useMemo<SideQuestContextValue>(() => ({ state, hydrated, actions }), [state, hydrated, actions])

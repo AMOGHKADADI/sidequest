@@ -4,6 +4,7 @@ import { ChartColumn, Flag, House, Plus, User } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AdConsentManager } from '@/components/ads/ad-consent-manager'
+import type { AccountSummary } from '@/lib/auth/types'
 import { localDateKey } from '@/lib/sidequest/plan'
 import { buildNudges, useSideQuest } from '@/lib/sidequest/store'
 import { cn } from '@/lib/utils'
@@ -31,7 +32,7 @@ const NAV_ITEMS: { tab: Tab; label: string; icon: typeof House }[] = [
 
 const STICKERS = ['plan', 'do', 'crash', 'recover', 'repeat']
 
-export function SideQuestApp() {
+export function SideQuestApp({ account }: { account: AccountSummary }) {
   const { state, hydrated, actions } = useSideQuest()
   const [tab, setTab] = useState<Tab>('home')
   const [createOpen, setCreateOpen] = useState(false)
@@ -138,6 +139,7 @@ export function SideQuestApp() {
           </div>
         ) : !state.onboarded ? (
           <Onboarding
+            displayName={state.answers.name || 'legend'}
             onComplete={(answers) => {
               actions.completeOnboarding(answers)
               setTab('home')
@@ -251,7 +253,12 @@ export function SideQuestApp() {
 
       {state.onboarded ? (
         <>
-          <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} notify={notify} />
+          <SettingsSheet
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            notify={notify}
+            account={account}
+          />
           <NotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} notify={notify} />
           <MoneySheet open={moneyOpen} onClose={() => setMoneyOpen(false)} notify={notify} />
           <EventsSheet open={eventsOpen} onClose={() => setEventsOpen(false)} notify={notify} />

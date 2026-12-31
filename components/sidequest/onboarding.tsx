@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowLeft, ArrowRight, Check, Clock, Sparkles } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 
 import { DOMAINS, DOMAIN_MAP, STATUS_OPTIONS, type DomainId } from '@/lib/sidequest/library'
 import {
@@ -21,9 +21,10 @@ import { Mascot } from './mascot'
 import { QuestIconView } from './quest-icon'
 import { WinAnswerCheck, WinCoach } from './win-coach'
 
-type Step = 'name' | 'domains' | 'win' | 'time' | 'status' | 'extra' | 'nudge' | 'plan'
+type Step = 'domains' | 'win' | 'time' | 'status' | 'extra' | 'nudge' | 'plan'
 
-const CORE_STEPS: Step[] = ['name', 'domains', 'win', 'time', 'status']
+// The display name is collected by account onboarding, so these five questions start at the domains.
+const CORE_STEPS: Step[] = ['domains', 'win', 'time', 'status']
 const BONUS_STEPS: Step[] = ['extra', 'nudge']
 const ORDER: Step[] = [...CORE_STEPS, ...BONUS_STEPS]
 
@@ -41,9 +42,15 @@ const NUDGE_IDEAS = [
   { label: 'evening', time: '19:30' },
 ]
 
-export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAnswers) => void }) {
-  const [answers, setAnswers] = useState<OnboardingAnswers>({ ...EMPTY_ANSWERS, domains: [] })
-  const [step, setStep] = useState<Step>('name')
+export function Onboarding({
+  onComplete,
+  displayName,
+}: {
+  onComplete: (answers: OnboardingAnswers) => void
+  displayName: string
+}) {
+  const [answers, setAnswers] = useState<OnboardingAnswers>({ ...EMPTY_ANSWERS, name: displayName, domains: [] })
+  const [step, setStep] = useState<Step>('domains')
   const [dir, setDir] = useState<1 | -1>(1)
 
   const stepIndex = ORDER.indexOf(step)
@@ -82,27 +89,19 @@ export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAns
     }))
   }
 
-  const submitName = (event?: { preventDefault: () => void }) => {
-    event?.preventDefault()
-    patch({ name: answers.name.trim() || 'legend' })
-    nextFrom('name')
-  }
-
   const canContinue =
     step === 'domains' ? answers.domains.length > 0 : step === 'nudge' ? true : true
 
   const titleBlock = (() => {
     switch (step) {
-      case 'name':
-        return { kicker: 'question 1 of 5', title: <>first things first. what do we <span className="sq-highlight">call you</span>?</>, sub: 'no email. no password. no account. it all lives on this device.' }
       case 'domains':
-        return { kicker: 'question 2 of 5', title: <>what are we making <span className="sq-highlight">2027</span> about?</>, sub: 'pick every arena you want on your sidequest. we build your 2027 checklist and daily quests from this.' }
+        return { kicker: 'question 1 of 4', title: <>what are we making <span className="sq-highlight">2027</span> about?</>, sub: 'pick every arena you want on your sidequest. we build your 2027 checklist and daily quests from this.' }
       case 'win':
-        return { kicker: 'question 3 of 5', title: <>what does <span className="sq-highlight">winning</span> look like for you?</>, sub: 'one sentence is enough. we pin your exact words to the top of your 2027 checklist.' }
+        return { kicker: 'question 2 of 4', title: <>what does <span className="sq-highlight">winning</span> look like for you?</>, sub: 'one sentence is enough. we pin your exact words to the top of your 2027 checklist.' }
       case 'time':
-        return { kicker: 'question 4 of 5', title: <>how much time can you <span className="sq-highlight">actually</span> give this?</>, sub: 'be honest. this sets your daily quest load — always at least 10 tiny things a day.' }
+        return { kicker: 'question 3 of 4', title: <>how much time can you <span className="sq-highlight">actually</span> give this?</>, sub: 'be honest. this sets your daily quest load — always at least 10 tiny things a day.' }
       case 'status':
-        return { kicker: 'question 5 of 5', title: <>what&apos;s your <span className="sq-highlight">current arc</span>?</>, sub: 'it goes on your profile pill. you can change it any time.' }
+        return { kicker: 'question 4 of 4', title: <>what&apos;s your <span className="sq-highlight">current arc</span>?</>, sub: 'it goes on your profile pill. you can change it any time.' }
       case 'extra':
         return { kicker: 'bonus question · optional', title: <>anything <span className="sq-highlight">specific</span> we should build in?</>, sub: 'exams, games, a side hustle, a sport. the more you type, the more personal your plan and daily quests get.' }
       case 'nudge':
@@ -125,7 +124,7 @@ export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAns
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full border-2 border-card-line bg-card px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.1em]">
-            {isBonus ? 'bonus' : `${corePosition + 1} / 5`}
+            {isBonus ? 'bonus' : `${corePosition + 1} / ${CORE_STEPS.length}`}
           </span>
         </div>
       </div>
@@ -148,38 +147,6 @@ export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAns
         {titleBlock.sub ? <p className="mt-3 text-pretty text-[14px] leading-relaxed text-muted-foreground">{titleBlock.sub}</p> : null}
 
         <div className="mt-6 flex-1">
-          {step === 'name' ? (
-            <form onSubmit={submitName}>
-              <label htmlFor="ob-name" className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                your name
-              </label>
-              <input
-                id="ob-name"
-                value={answers.name}
-                autoFocus
-                autoComplete="off"
-                maxLength={24}
-                onChange={(event) => patch({ name: event.target.value })}
-                onKeyDown={(event) => {
-                  // Don't submit while a CJK IME is still composing.
-                  if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault()
-                }}
-                placeholder="type it"
-                className="mt-1.5 h-14 w-full rounded-tile border-2 border-card-line bg-card px-4 text-[17px] font-bold text-foreground placeholder:font-medium placeholder:text-muted-foreground/70"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  patch({ name: 'legend' })
-                  nextFrom('name')
-                }}
-                className="mt-2 text-[13px] font-semibold text-muted-foreground underline underline-offset-4"
-              >
-                skip — call me legend
-              </button>
-            </form>
-          ) : null}
-
           {step === 'domains' ? (
             <div role="group" aria-label="Pick your life domains" className="grid grid-cols-2 gap-2.5">
               {DOMAINS.map((domain) => {
@@ -405,16 +372,7 @@ export function Onboarding({ onComplete }: { onComplete: (answers: OnboardingAns
             </button>
           ) : null}
 
-          {step === 'name' ? (
-            <button
-              type="button"
-              onClick={(event) => submitName(event)}
-              className="inline-flex min-h-14 flex-1 items-center justify-center gap-2 rounded-full bg-foreground px-5 text-[15px] font-bold text-background transition hover:opacity-90 active:translate-y-px"
-            >
-              that&apos;s me
-              <ArrowRight className="size-4" strokeWidth={2.6} aria-hidden="true" />
-            </button>
-          ) : step === 'nudge' || step === 'extra' ? (
+          {step === 'nudge' || step === 'extra' ? (
             <button
               type="button"
               disabled={!canContinue}

@@ -40,6 +40,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${dmSans.variable} ${archivoBlack.variable} bg-backdrop`}>
+      <head>
+        {/* Ads slot: Google AdSense loader (async, non-blocking). */}
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5099095840765882"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-dvh bg-backdrop font-sans text-foreground antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
