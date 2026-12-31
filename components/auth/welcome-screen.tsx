@@ -110,6 +110,14 @@ export function WelcomeScreen({ googleConfigured, googleMissing, authError, onEm
             <p className="text-center text-[11.5px] font-medium leading-snug text-muted-foreground">
               look around first. you can add an account later and bring your progress with you.
             </p>
+            <p className="mt-1 flex justify-center gap-4 text-[11.5px] font-semibold text-muted-foreground">
+              <a href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+                privacy
+              </a>
+              <a href="/terms" className="underline underline-offset-2 hover:text-foreground">
+                terms
+              </a>
+            </p>
           </div>
         </div>
       </main>

@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, randomBytes, verify as verifySignature, type JsonWebKey } from 'node:crypto'
 
-import { getDb } from './db.server'
+import { dbGet, dbRun } from './db.server'
 
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth'
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
@@ -44,32 +44,32 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-export function createOAuthState(input: { nextPath: string; guestUserId: string | null }): {
+export async function createOAuthState(input: { nextPath: string; guestUserId: string | null }): Promise<{
   state: string
   nonce: string
   codeVerifier: string
   codeChallenge: string
-} {
+}> {
   const state = randomBytes(24).toString('base64url')
   const nonce = randomBytes(16).toString('base64url')
   const codeVerifier = randomBytes(48).toString('base64url')
   const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
   const now = Date.now()
-  const db = getDb()
 
   // Opportunistic cleanup keeps the table tiny without a scheduler.
-  db.prepare('DELETE FROM oauth_states WHERE expires_at < ?').run(new Date(now - OAUTH_STATE_TTL_MS).toISOString())
-  db.prepare(
+  await dbRun('DELETE FROM oauth_states WHERE expires_at < $1', [new Date(now - OAUTH_STATE_TTL_MS).toISOString()])
+  await dbRun(
     `INSERT INTO oauth_states (state_hash, nonce, code_verifier, next_path, guest_user_id, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    sha256(state),
-    nonce,
-    codeVerifier,
-    input.nextPath,
-    input.guestUserId,
-    new Date(now).toISOString(),
-    new Date(now + OAUTH_STATE_TTL_MS).toISOString(),
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      sha256(state),
+      nonce,
+      codeVerifier,
+      input.nextPath,
+      input.guestUserId,
+      new Date(now).toISOString(),
+      new Date(now + OAUTH_STATE_TTL_MS).toISOString(),
+    ],
   )
 
   return { state, nonce, codeVerifier, codeChallenge }
@@ -83,17 +83,15 @@ export interface ConsumedOAuthState {
 }
 
 /** Single-use: a state can be redeemed exactly once, even under concurrent callbacks. */
-export function consumeOAuthState(state: string): ConsumedOAuthState | null {
-  const db = getDb()
-  const hash = sha256(state)
+export async function consumeOAuthState(state: string): Promise<ConsumedOAuthState | null> {
   const now = new Date().toISOString()
-  const result = db
-    .prepare('UPDATE oauth_states SET consumed_at = ? WHERE state_hash = ? AND consumed_at IS NULL AND expires_at > ?')
-    .run(now, hash, now)
-  if (Number(result.changes) !== 1) return null
-  const row = db.prepare('SELECT nonce, code_verifier, next_path, guest_user_id FROM oauth_states WHERE state_hash = ?').get(hash) as
-    | { nonce: string; code_verifier: string; next_path: string; guest_user_id: string | null }
-    | undefined
+  // The UPDATE … RETURNING is atomic, so only one concurrent callback can ever win the row.
+  const row = await dbGet<{ nonce: string; code_verifier: string; next_path: string; guest_user_id: string | null }>(
+    `UPDATE oauth_states SET consumed_at = $1
+      WHERE state_hash = $2 AND consumed_at IS NULL AND expires_at > $1
+      RETURNING nonce, code_verifier, next_path, guest_user_id`,
+    [now, sha256(state)],
+  )
   if (!row) return null
   return { nonce: row.nonce, codeVerifier: row.code_verifier, nextPath: row.next_path, guestUserId: row.guest_user_id }
 }

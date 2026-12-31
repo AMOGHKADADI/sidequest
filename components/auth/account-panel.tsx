@@ -1,15 +1,16 @@
 'use client'
 
-import { ArrowRight, Check, LogIn, Mail, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Check, LogIn, Mail, ShieldCheck, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
-import { signOutAction, updateEmailPreferencesAction } from '@/lib/auth/actions'
+import { deleteAccountAction, signOutAction, updateEmailPreferencesAction } from '@/lib/auth/actions'
 import type { AccountSummary } from '@/lib/auth/types'
 import { OPTIONAL_EMAIL_CATEGORIES } from '@/lib/email/catalog'
 import { cn } from '@/lib/utils'
 
 import { GoogleLogo } from './google-logo'
+import { InvitePanel } from './invite-panel'
 
 interface AccountPanelProps {
   account: AccountSummary
@@ -22,6 +23,28 @@ export function AccountPanel({ account, notify }: AccountPanelProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [status, setStatus] = useState<string | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState('')
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deleting, startDeleting] = useTransition()
+
+  const deleteAccount = () => {
+    if (deleteConfirm.trim().toLowerCase() !== 'delete') {
+      setDeleteError('type delete to confirm.')
+      return
+    }
+    setDeleteError(null)
+    startDeleting(async () => {
+      const formData = new FormData()
+      formData.set('confirm', 'delete')
+      const result = await deleteAccountAction(formData)
+      if (!result?.ok) {
+        setDeleteError(result?.error ?? 'couldn’t delete that account. try again.')
+        return
+      }
+      router.refresh()
+    })
+  }
 
   const savePreferences = (formData: FormData) => {
     startTransition(async () => {
@@ -155,6 +178,71 @@ export function AccountPanel({ account, notify }: AccountPanelProps) {
           </form>
         </>
       )}
+
+      {!user.isGuest && account.referral ? (
+        <div className="mt-3">
+          <InvitePanel referral={account.referral} displayName={user.displayName ?? ''} notify={notify} />
+        </div>
+      ) : null}
+
+      {!user.isGuest ? (
+        <div className="mt-3 rounded-tile border-2 border-card-line bg-background px-3.5 py-3">
+          {deleteOpen ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-[12.5px] font-bold leading-snug text-foreground">
+                Delete your account and everything saved with it: 2027 plan, goals, quests, notes, preferences, invite
+                records and queued email. This can’t be undone.
+              </p>
+              <label htmlFor="delete-confirm" className="text-[11.5px] font-semibold text-muted-foreground">
+                Type <span className="font-mono font-bold text-foreground">delete</span> to confirm
+              </label>
+              <input
+                id="delete-confirm"
+                value={deleteConfirm}
+                onChange={(event) => setDeleteConfirm(event.target.value)}
+                autoComplete="off"
+                className="h-11 w-full rounded-tile border-2 border-card-line bg-card px-3 text-[13.5px] font-semibold text-foreground"
+              />
+              {deleteError ? (
+                <p role="alert" className="text-[12px] font-bold text-coral">
+                  {deleteError}
+                </p>
+              ) : null}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={deleteAccount}
+                  disabled={deleting || deleteConfirm.trim().toLowerCase() !== 'delete'}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-coral px-3 text-[12.5px] font-bold text-coral-ink ring-2 ring-card-line transition active:translate-y-px disabled:opacity-50"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                  {deleting ? 'deleting…' : 'delete account'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteOpen(false)
+                    setDeleteConfirm('')
+                    setDeleteError(null)
+                  }}
+                  className="min-h-11 rounded-full border-2 border-card-line px-4 text-[12.5px] font-bold uppercase tracking-wide text-foreground"
+                >
+                  cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 text-[12px] font-bold uppercase tracking-wide text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+              delete my account
+            </button>
+          )}
+        </div>
+      ) : null}
 
       <button
         type="button"

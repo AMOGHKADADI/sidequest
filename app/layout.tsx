@@ -15,9 +15,9 @@ const archivoBlack = Archivo_Black({
 })
 
 export const metadata: Metadata = {
-  title: 'SideQuest — the Gen Z planner for real life',
+  title: 'SideQuest — make 2027 a year worth remembering',
   description:
-    'Plan. Do. Crash. Recover. Repeat. SideQuest turns your 2027 goals into daily quests, keeps your streak alive, and turns your week into shareable lore.',
+    'Plan. Do. Crash. Recover. Repeat. SideQuest turns your 2027 bucket list into goals, milestones and tiny daily quests, keeps your progress on your account, and turns your week into shareable lore.',
   generator: 'v0.app',
   applicationName: 'SideQuest',
   icons: {

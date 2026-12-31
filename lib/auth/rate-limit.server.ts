@@ -1,4 +1,4 @@
-import { getDb } from './db.server'
+import { dbGet, dbRun } from './db.server'
 
 export interface RateLimitResult {
   allowed: boolean
@@ -6,29 +6,34 @@ export interface RateLimitResult {
 }
 
 /**
- * Fixed-window counter backed by SQLite. Good enough to stop credential stuffing, sign-up floods
+ * Fixed-window counter backed by Postgres. Good enough to stop credential stuffing, sign-up floods
  * and guest-account farming from a single source without adding another service.
  */
-export function hitRateLimit(key: string, limit: number, windowMs: number, now: number = Date.now()): RateLimitResult {
-  const db = getDb()
+export async function hitRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+  now: number = Date.now(),
+): Promise<RateLimitResult> {
   const windowStartCutoff = now - windowMs
-  const row = db
-    .prepare(
-      `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
-       ON CONFLICT (key) DO UPDATE SET
-         count = CASE WHEN rate_limits.window_start <= ? THEN 1 ELSE rate_limits.count + 1 END,
-         window_start = CASE WHEN rate_limits.window_start <= ? THEN ? ELSE rate_limits.window_start END
-       RETURNING count, window_start`,
-    )
-    .get(key, now, windowStartCutoff, windowStartCutoff, now) as { count: number; window_start: number }
+  const row = await dbGet<{ count: number; window_start: string }>(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES ($1, $2, 1)
+     ON CONFLICT (key) DO UPDATE SET
+       count = CASE WHEN rate_limits.window_start <= $3 THEN 1 ELSE rate_limits.count + 1 END,
+       window_start = CASE WHEN rate_limits.window_start <= $3 THEN $4 ELSE rate_limits.window_start END
+     RETURNING count, window_start`,
+    [key, now, windowStartCutoff, now],
+  )
 
-  if (row.count <= limit) return { allowed: true, retryAfterSeconds: 0 }
-  const retryAfterSeconds = Math.max(1, Math.ceil((row.window_start + windowMs - now) / 1000))
+  if (!row) return { allowed: true, retryAfterSeconds: 0 }
+  const count = Number(row.count)
+  if (count <= limit) return { allowed: true, retryAfterSeconds: 0 }
+  const retryAfterSeconds = Math.max(1, Math.ceil((Number(row.window_start) + windowMs - now) / 1000))
   return { allowed: false, retryAfterSeconds }
 }
 
-export function clearRateLimit(key: string): void {
-  getDb().prepare('DELETE FROM rate_limits WHERE key = ?').run(key)
+export async function clearRateLimit(key: string): Promise<void> {
+  await dbRun('DELETE FROM rate_limits WHERE key = $1', [key])
 }
 
 export function clientKeyFromHeaders(headerStore: Headers): string {

@@ -13,6 +13,7 @@ import {
 import { createSession } from '@/lib/auth/session.server'
 import { adoptGuestData, createUser, refreshProviderEmail, touchLastSignIn } from '@/lib/auth/users.server'
 import { safeNextPath } from '@/lib/auth/validation'
+import { attachReferral, REFERRAL_COOKIE } from '@/lib/referral/referral.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,7 +46,13 @@ export async function GET(request: NextRequest) {
   const cookieState = request.cookies.get(OAUTH_STATE_COOKIE)?.value
   if (!state || !cookieState || state !== cookieState || !code) return fail('google_state')
 
-  const consumed = consumeOAuthState(state)
+  let consumed: Awaited<ReturnType<typeof consumeOAuthState>>
+  try {
+    consumed = await consumeOAuthState(state)
+  } catch (error) {
+    console.log('[v0] OAuth state lookup failed:', error instanceof Error ? error.message : error)
+    return fail('google_failed')
+  }
   if (!consumed) return fail('google_state')
 
   try {
@@ -53,22 +60,35 @@ export async function GET(request: NextRequest) {
     const idToken = await exchangeCodeForTokens({ code, config, redirectUri, codeVerifier: consumed.codeVerifier })
     const identity = await verifyGoogleIdToken(idToken, { clientId: config.clientId, nonce: consumed.nonce })
 
-    const { user, created } = createUser({
+    const { user, created } = await createUser({
       provider: 'google',
       providerSubject: identity.subject,
       email: identity.email,
       emailVerified: identity.emailVerified,
     })
-    if (!created) refreshProviderEmail(user.id, identity.email, identity.emailVerified)
+    if (!created) await refreshProviderEmail(user.id, identity.email, identity.emailVerified)
 
     // Only for a brand-new account: a guest's saved progress and chosen name move over with them.
-    if (created && consumed.guestUserId) adoptGuestData(consumed.guestUserId, user.id)
+    if (created && consumed.guestUserId) await adoptGuestData(consumed.guestUserId, user.id)
 
-    touchLastSignIn(user.id)
+    const referralCode = request.cookies.get(REFERRAL_COOKIE)?.value
+    if (created && referralCode) {
+      try {
+        await attachReferral({ code: referralCode, referredUserId: user.id, referredEmail: identity.email })
+      } catch (error) {
+        console.log('[v0] referral attach failed:', error instanceof Error ? error.message : error)
+      }
+    }
+
+    await touchLastSignIn(user.id)
     await createSession(user.id, { userAgent: request.headers.get('user-agent') })
 
     const target = new URL(safeNextPath(consumed.nextPath), origin)
-    return clearStateCookie(NextResponse.redirect(target), origin)
+    const response = clearStateCookie(NextResponse.redirect(target), origin)
+    if (referralCode) {
+      response.cookies.set(REFERRAL_COOKIE, '', { httpOnly: true, secure: origin.startsWith('https://'), sameSite: 'lax', path: '/', maxAge: 0 })
+    }
+    return response
   } catch (error) {
     if (error instanceof GoogleAuthError && error.code === 'unverified_email') return fail('google_unverified')
     console.log('[v0] Google sign-in failed:', error instanceof Error ? error.message : error)

@@ -11,6 +11,7 @@ import type { AccountSummary } from '@/lib/auth/types'
 import { toPublicUser } from '@/lib/auth/users.server'
 import { getEmailProviderStatus } from '@/lib/email/outbox.server'
 import { getAppState } from '@/lib/auth/users.server'
+import { getReferralSummary } from '@/lib/referral/referral.server'
 import { SideQuestProvider } from '@/lib/sidequest/store'
 
 type SearchParams = Record<string, string | string[] | undefined>
@@ -98,8 +99,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
     googleMissing,
     emailDeliveryConfigured: email.configured,
     emailMissing,
+    referral: user.provider === 'guest' ? null : await getReferralSummary(user.id),
   }
-  const stored = getAppState(user.id)
+  const stored = await getAppState(user.id)
 
   return (
     <AdManager config={config} campaigns={campaigns}>

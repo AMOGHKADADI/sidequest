@@ -19,7 +19,7 @@ yarn-error.log*
 # env files
 .env*
 
-# local account database (SQLite)
+# legacy local SQLite data (accounts now live in Neon Postgres)
 /.data/
 
 # vercel

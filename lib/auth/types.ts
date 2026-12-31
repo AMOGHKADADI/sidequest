@@ -1,4 +1,5 @@
 import type { EmailPreferences } from '@/lib/email/catalog'
+import type { ReferralSummary } from '@/lib/referral/referral.server'
 
 export type AuthProvider = 'google' | 'email' | 'guest'
 
@@ -22,4 +23,6 @@ export interface AccountSummary {
   googleMissing: string[]
   emailDeliveryConfigured: boolean
   emailMissing: string[]
+  /** Real invite code + referral counts for signed-in accounts; null for guests. */
+  referral: ReferralSummary | null
 }

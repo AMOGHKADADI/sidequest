@@ -1,16 +1,24 @@
 import assert from 'node:assert/strict'
-import { createHash, createSign, generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { after, describe, it } from 'node:test'
+import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { after, before, describe, it } from 'node:test'
 
-const dataDir = mkdtempSync(path.join(tmpdir(), 'sidequest-auth-test-'))
-process.env.SIDEQUEST_DATA_DIR = dataDir
+import { Client } from 'pg'
+
+// Match Next.js local behaviour: load project env vars when they are not already exported.
+if (!process.env.DATABASE_URL) {
+  for (const file of ['.env.local', '.env.development.local']) {
+    if (existsSync(file)) {
+      process.loadEnvFile(file)
+      if (process.env.DATABASE_URL) break
+    }
+  }
+}
 
 import { hashPassword, verifyPassword } from '../lib/auth/credentials.server'
-import { closeDb, getDb } from '../lib/auth/db.server'
+import { closeDb, dbQuery, dbRun } from '../lib/auth/db.server'
 import { verifyJwtWithJwks } from '../lib/auth/google.server'
+import { runMigrations } from '../lib/auth/migrate.server'
 import { resolveOnboardingStage, authErrorMessage } from '../lib/auth/onboarding'
 import { hitRateLimit } from '../lib/auth/rate-limit.server'
 import {
@@ -37,10 +45,44 @@ import {
   preferenceChanges,
 } from '../lib/email/catalog'
 import { deliverDueEmailJobs, enqueueEmail, getEmailProviderStatus, listEmailJobs, syncRecurringEmailSchedule } from '../lib/email/outbox.server'
+import { validateSideQuestState } from '../lib/sidequest/state-validation.server'
+import { ARCHETYPES, ARCHETYPE_TAXONOMY_VERSION, computeArchetype } from '../lib/sidequest/archetype'
+import { EMPTY_ANSWERS } from '../lib/sidequest/plan'
+import {
+  attachReferral,
+  getOrCreateReferralCode,
+  getReferralSummary,
+  isValidReferralCode,
+  qualifyReferralForUser,
+} from '../lib/referral/referral.server'
 
-after(() => {
-  closeDb()
-  rmSync(dataDir, { recursive: true, force: true })
+// Every DB test runs inside a throwaway schema on the real Neon database and is dropped afterwards,
+// so the suite exercises real Postgres constraints without touching application data.
+const testSchema = `sidequest_test_${randomBytes(4).toString('hex')}`
+let admin: Client | null = null
+
+before(async () => {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for the database tests')
+  const raw = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL
+  const url = new URL(raw)
+  const sslMode = url.searchParams.get('sslmode')
+  url.searchParams.delete('sslmode')
+  admin = new Client({
+    connectionString: url.toString(),
+    ssl: sslMode === 'disable' ? undefined : { rejectUnauthorized: true },
+  })
+  await admin.connect()
+  await admin.query(`CREATE SCHEMA ${testSchema}`)
+  process.env.SIDEQUEST_DATABASE_SCHEMA = testSchema
+  await runMigrations()
+})
+
+after(async () => {
+  await closeDb()
+  if (admin) {
+    await admin.query(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`)
+    await admin.end()
+  }
 })
 
 describe('display name validation', () => {
@@ -163,120 +205,116 @@ describe('email consent catalog', () => {
 })
 
 describe('account persistence and isolation', () => {
-  it('creates Google accounts once per provider subject', () => {
-    const first = createUser({ provider: 'google', providerSubject: 'google-sub-1', email: 'kid@example.com', emailVerified: true })
-    const second = createUser({ provider: 'google', providerSubject: 'google-sub-1', email: 'kid@example.com', emailVerified: true })
+  it('creates Google accounts once per provider subject', async () => {
+    const first = await createUser({ provider: 'google', providerSubject: 'google-sub-1', email: 'kid@example.com', emailVerified: true })
+    const second = await createUser({ provider: 'google', providerSubject: 'google-sub-1', email: 'kid@example.com', emailVerified: true })
     assert.equal(first.created, true)
     assert.equal(second.created, false)
     assert.equal(second.user.id, first.user.id)
   })
 
-  it('never merges a Google account into an email account that shares an address', () => {
-    const emailUser = createUser({ provider: 'email', providerSubject: 'shared@example.com', email: 'shared@example.com', passwordHash: hashPassword('longenough1') })
-    const googleUser = createUser({ provider: 'google', providerSubject: 'google-sub-2', email: 'shared@example.com', emailVerified: true })
+  it('never merges a Google account into an email account that shares an address', async () => {
+    const emailUser = await createUser({ provider: 'email', providerSubject: 'shared@example.com', email: 'shared@example.com', passwordHash: hashPassword('longenough1') })
+    const googleUser = await createUser({ provider: 'google', providerSubject: 'google-sub-2', email: 'shared@example.com', emailVerified: true })
     assert.equal(googleUser.created, true)
     assert.notEqual(googleUser.user.id, emailUser.user.id)
-    assert.equal(findUserByIdentity('email', 'shared@example.com')?.id, emailUser.user.id)
+    assert.equal((await findUserByIdentity('email', 'shared@example.com'))?.id, emailUser.user.id)
   })
 
-  it('enforces database constraints for identity and display name', () => {
-    const db = getDb()
-    assert.throws(() =>
-      db.prepare("INSERT INTO users (id, provider, email, created_at) VALUES ('bad-guest', 'guest', 'x@y.com', '2026-01-01')").run(),
+  it('enforces database constraints for identity and display name', async () => {
+    await assert.rejects(() =>
+      dbQuery("INSERT INTO users (id, provider, email, created_at) VALUES ($1, 'guest', 'x@y.com', now())", [randomUUID()]),
     )
-    assert.throws(() =>
-      db
-        .prepare("INSERT INTO users (id, provider, display_name, created_at) VALUES ('long-name', 'guest', ?, '2026-01-01')")
-        .run('x'.repeat(DISPLAY_NAME_MAX + 1)),
+    await assert.rejects(() =>
+      dbQuery("INSERT INTO users (id, provider, display_name, created_at) VALUES ($1, 'guest', $2, now())", [
+        randomUUID(),
+        'x'.repeat(DISPLAY_NAME_MAX + 1),
+      ]),
     )
-    assert.throws(() =>
-      db
-        .prepare("INSERT INTO users (id, provider, provider_subject, email, password_hash, created_at) VALUES ('dup-email', 'email', 'shared@example.com', 'shared@example.com', 'h', '2026-01-01')")
-        .run(),
+    await assert.rejects(() =>
+      dbQuery(
+        "INSERT INTO users (id, provider, provider_subject, email, password_hash, created_at) VALUES ($1, 'email', 'shared@example.com', 'shared@example.com', 'h', now())",
+        [randomUUID()],
+      ),
     )
   })
 
-  it('saves email preferences with an append-only consent log', () => {
-    const { user } = createUser({ provider: 'google', providerSubject: 'google-sub-3', email: 'log@example.com', emailVerified: true })
+  it('saves email preferences with an append-only consent log', async () => {
+    const { user } = await createUser({ provider: 'google', providerSubject: 'google-sub-3', email: 'log@example.com', emailVerified: true })
     assert.equal(user.emailPrefsCompletedAt, null)
 
-    const saved = saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'onboarding_preferences')
+    const saved = await saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'onboarding_preferences')
     assert.ok(saved?.emailPrefsCompletedAt)
     assert.equal(saved?.preferences.weeklyRecap, true)
     assert.equal(saved?.preferences.productUpdates, false)
 
-    const events = listConsentEvents(user.id)
+    const events = await listConsentEvents(user.id)
     assert.equal(events.length, 2)
     assert.deepEqual(new Set(events.map((event) => event.category)), new Set(['weekly_recap', 'monthly_summary']))
     assert.ok(events.every((event) => event.granted && event.source === 'onboarding_preferences'))
 
     // Same choices again: no new consent events are written.
-    saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'settings')
-    assert.equal(listConsentEvents(user.id).length, 2)
+    await saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'settings')
+    assert.equal((await listConsentEvents(user.id)).length, 2)
 
-    saveEmailPreferences(user.id, { weeklyRecap: false, monthlySummary: true }, 'settings')
-    const latest = listConsentEvents(user.id)[0]
+    await saveEmailPreferences(user.id, { weeklyRecap: false, monthlySummary: true }, 'settings')
+    const latest = (await listConsentEvents(user.id))[0]
     assert.equal(latest.category, 'weekly_recap')
     assert.equal(latest.granted, false)
   })
 
-  it('keeps preferences and app state separate per account', () => {
-    const a = createUser({ provider: 'google', providerSubject: 'google-sub-4', email: 'a@example.com', emailVerified: true }).user
-    const b = createUser({ provider: 'google', providerSubject: 'google-sub-5', email: 'b@example.com', emailVerified: true }).user
-    saveEmailPreferences(a.id, { productUpdates: true }, 'settings')
-    saveAppState(a.id, { version: 3, notes: ['a'] })
-    assert.equal(getAppState(a.id)?.data.includes('a'), true)
-    assert.equal(getAppState(b.id), null)
-    const freshB = findUserByIdentity('google', 'google-sub-5')
+  it('keeps preferences and app state separate per account', async () => {
+    const a = (await createUser({ provider: 'google', providerSubject: 'google-sub-4', email: 'a@example.com', emailVerified: true })).user
+    const b = (await createUser({ provider: 'google', providerSubject: 'google-sub-5', email: 'b@example.com', emailVerified: true })).user
+    await saveEmailPreferences(a.id, { productUpdates: true }, 'settings')
+    await saveAppState(a.id, { version: 3, notes: ['a'] })
+    assert.equal((await getAppState(a.id))?.data.includes('a'), true)
+    assert.equal(await getAppState(b.id), null)
+    const freshB = await findUserByIdentity('google', 'google-sub-5')
     assert.equal(freshB?.preferences.productUpdates, false)
   })
 
-  it('cascades session rows when an account is deleted', () => {
-    const db = getDb()
-    const { user } = createUser({ provider: 'guest' })
+  it('cascades session rows when an account is deleted', async () => {
+    const { user } = await createUser({ provider: 'guest' })
     const token = 'session-token'
-    db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(
+    await dbRun('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at) VALUES ($1, $2, now(), now(), now())', [
       createHash('sha256').update(token).digest('hex'),
       user.id,
-      '2026-01-01',
-      '2026-02-01',
-      '2026-01-01',
-    )
-    db.prepare('DELETE FROM users WHERE id = ?').run(user.id)
-    const row = db.prepare('SELECT id FROM sessions WHERE user_id = ?').get(user.id)
-    assert.equal(row, undefined)
+    ])
+    await dbRun('DELETE FROM users WHERE id = $1', [user.id])
+    const rows = await dbQuery('SELECT id FROM sessions WHERE user_id = $1', [user.id])
+    assert.equal(rows.length, 0)
   })
 
-  it('carries guest name and progress into a new account without touching other guests', () => {
-    const guest = createUser({ provider: 'guest' }).user
-    const otherGuest = createUser({ provider: 'guest' }).user
-    saveEmailPreferences(guest.id, {}, 'onboarding_skipped')
-    const db = getDb()
-    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('guest mav', guest.id)
-    saveAppState(guest.id, { version: 3, onboarded: true })
-    saveAppState(otherGuest.id, { version: 3, onboarded: false })
+  it('carries guest name and progress into a new account without touching other guests', async () => {
+    const guest = (await createUser({ provider: 'guest' })).user
+    const otherGuest = (await createUser({ provider: 'guest' })).user
+    await saveEmailPreferences(guest.id, {}, 'onboarding_skipped')
+    await dbRun('UPDATE users SET display_name = $1 WHERE id = $2', ['guest mav', guest.id])
+    await saveAppState(guest.id, { version: 3, onboarded: true })
+    await saveAppState(otherGuest.id, { version: 3, onboarded: false })
 
-    const account = createUser({ provider: 'google', providerSubject: 'google-sub-6', email: 'carry@example.com', emailVerified: true }).user
-    adoptGuestData(guest.id, account.id)
+    const account = (await createUser({ provider: 'google', providerSubject: 'google-sub-6', email: 'carry@example.com', emailVerified: true })).user
+    await adoptGuestData(guest.id, account.id)
 
-    assert.equal(findUserByIdentity('google', 'google-sub-6')?.displayName, 'guest mav')
-    assert.equal(getAppState(account.id)?.data.includes('true'), true)
+    assert.equal((await findUserByIdentity('google', 'google-sub-6'))?.displayName, 'guest mav')
+    assert.equal((await getAppState(account.id))?.data.includes('true'), true)
     // Guest row is gone; the other guest's data is untouched.
-    assert.equal(db.prepare('SELECT id FROM users WHERE id = ?').get(guest.id), undefined)
-    assert.equal(getAppState(otherGuest.id)?.data.includes('false'), true)
+    assert.equal((await dbQuery('SELECT id FROM users WHERE id = $1', [guest.id])).length, 0)
+    assert.equal((await getAppState(otherGuest.id))?.data.includes('false'), true)
   })
 })
 
 describe('rate limiting', () => {
-  it('allows up to the limit, then blocks until the window resets', () => {
+  it('allows up to the limit, then blocks until the window resets', async () => {
     const start = 1_000_000
-    assert.equal(hitRateLimit('test-key', 3, 1000, start).allowed, true)
-    assert.equal(hitRateLimit('test-key', 3, 1000, start + 100).allowed, true)
-    assert.equal(hitRateLimit('test-key', 3, 1000, start + 200).allowed, true)
-    const blocked = hitRateLimit('test-key', 3, 1000, start + 300)
+    assert.equal((await hitRateLimit('test-key', 3, 1000, start)).allowed, true)
+    assert.equal((await hitRateLimit('test-key', 3, 1000, start + 100)).allowed, true)
+    assert.equal((await hitRateLimit('test-key', 3, 1000, start + 200)).allowed, true)
+    const blocked = await hitRateLimit('test-key', 3, 1000, start + 300)
     assert.equal(blocked.allowed, false)
     assert.ok(blocked.retryAfterSeconds > 0)
-    assert.equal(hitRateLimit('test-key', 3, 1000, start + 1200).allowed, true)
+    assert.equal((await hitRateLimit('test-key', 3, 1000, start + 1200)).allowed, true)
   })
 })
 
@@ -287,39 +325,39 @@ describe('email outbox respects consent and configuration', () => {
     assert.deepEqual(status.missing.sort(), ['EMAIL_FROM', 'RESEND_API_KEY'])
   })
 
-  it('refuses to queue optional mail without consent, and queues it once opted in', () => {
-    const { user } = createUser({ provider: 'google', providerSubject: 'google-sub-7', email: 'outbox@example.com', emailVerified: true })
-    assert.deepEqual(enqueueEmail({ userId: user.id, category: 'weekly_recap', template: 'weekly_recap' }), {
+  it('refuses to queue optional mail without consent, and queues it once opted in', async () => {
+    const { user } = await createUser({ provider: 'google', providerSubject: 'google-sub-7', email: 'outbox@example.com', emailVerified: true })
+    assert.deepEqual(await enqueueEmail({ userId: user.id, category: 'weekly_recap', template: 'weekly_recap' }), {
       queued: false,
       reason: 'no_consent',
     })
-    saveEmailPreferences(user.id, { weeklyRecap: true }, 'settings')
-    const queued = enqueueEmail({ userId: user.id, category: 'weekly_recap', template: 'weekly_recap' })
+    await saveEmailPreferences(user.id, { weeklyRecap: true }, 'settings')
+    const queued = await enqueueEmail({ userId: user.id, category: 'weekly_recap', template: 'weekly_recap' })
     assert.equal(queued.queued, true)
   })
 
-  it('never queues mail for guests without an email address', () => {
-    const { user } = createUser({ provider: 'guest' })
-    assert.deepEqual(enqueueEmail({ userId: user.id, category: 'security', template: 'security' }), {
+  it('never queues mail for guests without an email address', async () => {
+    const { user } = await createUser({ provider: 'guest' })
+    assert.deepEqual(await enqueueEmail({ userId: user.id, category: 'security', template: 'security' }), {
       queued: false,
       reason: 'no_email',
     })
   })
 
-  it('schedules recurring jobs on opt-in and cancels them on opt-out', () => {
-    const { user } = createUser({ provider: 'google', providerSubject: 'google-sub-8', email: 'schedule@example.com', emailVerified: true })
-    saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'settings')
-    syncRecurringEmailSchedule(user.id)
-    const pending = listEmailJobs(user.id).filter((job) => job.status === 'pending')
+  it('schedules recurring jobs on opt-in and cancels them on opt-out', async () => {
+    const { user } = await createUser({ provider: 'google', providerSubject: 'google-sub-8', email: 'schedule@example.com', emailVerified: true })
+    await saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'settings')
+    await syncRecurringEmailSchedule(user.id)
+    const pending = (await listEmailJobs(user.id)).filter((job) => job.status === 'pending')
     assert.deepEqual(new Set(pending.map((job) => job.category)), new Set(['weekly_recap', 'monthly_summary']))
 
     // A second sync does not duplicate pending jobs.
-    syncRecurringEmailSchedule(user.id)
-    assert.equal(listEmailJobs(user.id).filter((job) => job.status === 'pending').length, 2)
+    await syncRecurringEmailSchedule(user.id)
+    assert.equal((await listEmailJobs(user.id)).filter((job) => job.status === 'pending').length, 2)
 
-    saveEmailPreferences(user.id, { weeklyRecap: false, monthlySummary: true }, 'settings')
-    syncRecurringEmailSchedule(user.id)
-    const afterOptOut = listEmailJobs(user.id)
+    await saveEmailPreferences(user.id, { weeklyRecap: false, monthlySummary: true }, 'settings')
+    await syncRecurringEmailSchedule(user.id)
+    const afterOptOut = await listEmailJobs(user.id)
     assert.equal(afterOptOut.some((job) => job.category === 'weekly_recap' && job.status === 'pending'), false)
     assert.equal(afterOptOut.some((job) => job.category === 'monthly_summary' && job.status === 'pending'), true)
   })
@@ -329,6 +367,174 @@ describe('email outbox respects consent and configuration', () => {
     assert.equal(summary.configured, false)
     assert.equal(summary.delivered, 0)
     assert.ok(summary.pending > 0)
+  })
+})
+
+describe('referral attribution and reward integrity', () => {
+  it('attaches an invite to a brand-new account once and blocks self or duplicate attribution', async () => {
+    const referrer = (await createUser({ provider: 'email', providerSubject: 'ref-owner@example.com', email: 'ref-owner@example.com', passwordHash: hashPassword('longenough1') })).user
+    const code = await getOrCreateReferralCode(referrer.id)
+    assert.ok(isValidReferralCode(code))
+    assert.equal(await getOrCreateReferralCode(referrer.id), code)
+
+    // Self-referral via the same account id is refused.
+    assert.deepEqual(await attachReferral({ code, referredUserId: referrer.id, referredEmail: referrer.email }), {
+      attached: false,
+      reason: 'self',
+    })
+
+    // Same verified email opening a second provider account is not a new person.
+    const sameEmail = (await createUser({ provider: 'google', providerSubject: 'google-ref-dup', email: 'ref-owner@example.com', emailVerified: true })).user
+    assert.deepEqual(await attachReferral({ code, referredUserId: sameEmail.id, referredEmail: 'ref-owner@example.com' }), {
+      attached: false,
+      reason: 'same_identity',
+    })
+
+    const friend = (await createUser({ provider: 'google', providerSubject: 'google-ref-friend', email: 'friend@example.com', emailVerified: true })).user
+    const attached = await attachReferral({ code, referredUserId: friend.id, referredEmail: 'friend@example.com' })
+    assert.equal(attached.attached, true)
+    // A second invite link clicked by the same account never re-attributes.
+    const again = await attachReferral({ code, referredUserId: friend.id, referredEmail: 'friend@example.com' })
+    assert.equal(again.attached, false)
+
+    // Existing accounts are not re-attributed through another invite link either.
+    const otherReferrer = (await createUser({ provider: 'email', providerSubject: 'other@example.com', email: 'other@example.com', passwordHash: hashPassword('longenough1') })).user
+    const otherCode = await getOrCreateReferralCode(otherReferrer.id)
+    const existing = (await createUser({ provider: 'email', providerSubject: 'existing@example.com', email: 'existing@example.com', passwordHash: hashPassword('longenough1') })).user
+    // An account that already existed (older than the attribution window) is never attached.
+    await dbRun("UPDATE users SET created_at = now() - interval '2 days' WHERE id = $1", [existing.id])
+    assert.deepEqual(await attachReferral({ code: otherCode, referredUserId: existing.id, referredEmail: existing.email }), {
+      attached: false,
+      reason: 'existing_account',
+    })
+
+    // Unknown codes are ignored.
+    assert.deepEqual(await attachReferral({ code: 'definitely-not-a-code', referredUserId: existing.id, referredEmail: existing.email }), {
+      attached: false,
+      reason: 'invalid_code',
+    })
+  })
+
+  it('qualifies once, grants each reward once, and reports real counts', async () => {
+    const previous = process.env.REFERRAL_REWARDS_ENABLED
+    process.env.REFERRAL_REWARDS_ENABLED = 'true'
+    try {
+      const referrer = (await createUser({ provider: 'email', providerSubject: 'qual-owner@example.com', email: 'qual-owner@example.com', passwordHash: hashPassword('longenough1') })).user
+      const code = await getOrCreateReferralCode(referrer.id)
+      const friend = (await createUser({ provider: 'google', providerSubject: 'google-qual-friend', email: 'qual-friend@example.com', emailVerified: true })).user
+      const attached = await attachReferral({ code, referredUserId: friend.id, referredEmail: 'qual-friend@example.com' })
+      assert.equal(attached.attached, true)
+
+      const before = await getReferralSummary(referrer.id)
+      assert.equal(before.joined, 1)
+      assert.equal(before.qualified, 0)
+
+      const first = await qualifyReferralForUser(friend.id)
+      assert.deepEqual(first, { qualified: true, rewarded: true })
+      // Rapid retries and concurrent-style repeats cannot qualify or reward twice.
+      const results = await Promise.all([qualifyReferralForUser(friend.id), qualifyReferralForUser(friend.id)])
+      assert.ok(results.every((result) => result.qualified === false))
+      await qualifyReferralForUser(friend.id)
+
+      const ledger = await dbQuery<{ user_id: string; reward_type: string }>(
+        'SELECT user_id, reward_type FROM reward_ledger WHERE referral_id = $1',
+        [attached.attached ? attached.referralId : ''],
+      )
+      assert.equal(ledger.length, 2)
+      assert.deepEqual(new Set(ledger.map((row) => row.user_id)), new Set([referrer.id, friend.id]))
+
+      const after = await getReferralSummary(referrer.id)
+      assert.equal(after.joined, 0)
+      assert.equal(after.qualified, 1)
+      assert.equal(after.rewardsEarned, 1)
+    } finally {
+      if (previous === undefined) delete process.env.REFERRAL_REWARDS_ENABLED
+      else process.env.REFERRAL_REWARDS_ENABLED = previous
+    }
+  })
+
+  it('records qualification without minting rewards while the reward flag is off', async () => {
+    const previous = process.env.REFERRAL_REWARDS_ENABLED
+    delete process.env.REFERRAL_REWARDS_ENABLED
+    try {
+      const referrer = (await createUser({ provider: 'email', providerSubject: 'noflag-owner@example.com', email: 'noflag-owner@example.com', passwordHash: hashPassword('longenough1') })).user
+      const code = await getOrCreateReferralCode(referrer.id)
+      const friend = (await createUser({ provider: 'google', providerSubject: 'google-noflag-friend', email: 'noflag-friend@example.com', emailVerified: true })).user
+      await attachReferral({ code, referredUserId: friend.id, referredEmail: 'noflag-friend@example.com' })
+      const result = await qualifyReferralForUser(friend.id)
+      assert.deepEqual(result, { qualified: true, rewarded: false })
+      const ledger = await dbQuery('SELECT 1 FROM reward_ledger WHERE user_id = $1 OR user_id = $2', [referrer.id, friend.id])
+      assert.equal(ledger.length, 0)
+      const summary = await getReferralSummary(referrer.id)
+      assert.equal(summary.rewardsEnabled, false)
+      assert.equal(summary.qualified, 1)
+    } finally {
+      if (previous !== undefined) process.env.REFERRAL_REWARDS_ENABLED = previous
+    }
+  })
+})
+
+describe('explainable 2027 archetypes', () => {
+  it('derives a deterministic archetype from explicit onboarding answers only', () => {
+    const answers = {
+      ...EMPTY_ANSWERS,
+      domains: ['study', 'creative'] as ('study' | 'creative')[],
+      win: 'finish my portfolio and learn to draw again',
+      timeBudget: '30' as const,
+      status: 'trying',
+    }
+    const first = computeArchetype(answers)
+    const second = computeArchetype(answers)
+    assert.deepEqual(first, second)
+    assert.equal(first.key, 'skill_collector')
+    assert.equal(first.taxonomyVersion, ARCHETYPE_TAXONOMY_VERSION)
+    assert.match(first.explanation, /study and creative/i)
+    assert.ok(ARCHETYPES.some((item) => item.key === first.key))
+  })
+
+  it('always returns a defined archetype for an empty answer set', () => {
+    const result = computeArchetype({ ...EMPTY_ANSWERS, domains: [] })
+    assert.ok(ARCHETYPES.some((item) => item.key === result.key))
+    assert.equal(result.taxonomyVersion, ARCHETYPE_TAXONOMY_VERSION)
+    assert.ok(result.explanation.length > 0)
+    assert.deepEqual(result, computeArchetype({ ...EMPTY_ANSWERS, domains: [] }))
+  })
+})
+
+describe('2027 state validation', () => {
+  const emptyState = {
+    version: 3,
+    onboarded: true,
+    answers: { name: 'mav' },
+    goals: [],
+    completions: {},
+    userQuests: [],
+    saved: [],
+    arcExtras: {},
+    habits: [],
+    notes: [],
+    money: [],
+    events: [],
+    focusSessions: [],
+    moods: {},
+    energy: {},
+    recapBestMoments: {},
+  }
+
+  it('accepts a well-formed v3 state', () => {
+    const result = validateSideQuestState(emptyState)
+    assert.equal(result.ok, true)
+  })
+
+  it('rejects wrong versions, wrong types and oversized collections', () => {
+    assert.equal(validateSideQuestState({ version: 2 }).ok, false)
+    assert.equal(validateSideQuestState(null).ok, false)
+    assert.equal(validateSideQuestState({ version: 3, goals: 'nope', answers: {} }).ok, false)
+    assert.equal(validateSideQuestState({ version: 3, goals: [], answers: {}, completions: { a: 123 } }).ok, false)
+    assert.equal(
+      validateSideQuestState({ version: 3, goals: Array.from({ length: 151 }, () => ({})), answers: {} }).ok,
+      false,
+    )
   })
 })
 

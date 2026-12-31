@@ -1,145 +1,102 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { Pool, types, type PoolClient, type QueryResultRow } from 'pg'
+
+// Timestamps come back as ISO-8601 strings so the rest of the app never has to guess a timezone.
+const parseTimestamptz = (value: string): string => new Date(value).toISOString()
+types.setTypeParser(1184, parseTimestamptz)
+types.setTypeParser(1114, (value) => new Date(`${value.replace(' ', 'T')}Z`).toISOString())
 
 declare global {
   // eslint-disable-next-line no-var
-  var __sidequestDb: DatabaseSync | undefined
+  var __sidequestPool: Pool | undefined
 }
 
-const SCHEMA_VERSION = 1
+const SCHEMA_PATTERN = /^[a-z_][a-z0-9_]*$/
 
-function resolveDataDir(): string {
-  if (process.env.SIDEQUEST_DATA_DIR) return process.env.SIDEQUEST_DATA_DIR
-  // Serverless bundles ship a read-only filesystem apart from /tmp; local dev keeps a durable folder.
-  if (process.env.VERCEL) return '/tmp/sidequest'
-  return path.join(process.cwd(), '.data')
-}
-
-function migrate(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      provider TEXT NOT NULL CHECK (provider IN ('google', 'email', 'guest')),
-      provider_subject TEXT,
-      email TEXT,
-      email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
-      password_hash TEXT,
-      display_name TEXT,
-      display_name_set_at TEXT,
-      email_prefs_completed_at TEXT,
-      weekly_recap INTEGER NOT NULL DEFAULT 0 CHECK (weekly_recap IN (0, 1)),
-      goal_reminders INTEGER NOT NULL DEFAULT 0 CHECK (goal_reminders IN (0, 1)),
-      monthly_summary INTEGER NOT NULL DEFAULT 0 CHECK (monthly_summary IN (0, 1)),
-      product_updates INTEGER NOT NULL DEFAULT 0 CHECK (product_updates IN (0, 1)),
-      created_at TEXT NOT NULL,
-      last_sign_in_at TEXT,
-      CHECK (provider <> 'google' OR provider_subject IS NOT NULL),
-      CHECK (provider <> 'email' OR (provider_subject IS NOT NULL AND password_hash IS NOT NULL AND email IS NOT NULL)),
-      CHECK (provider <> 'guest' OR (email IS NULL AND password_hash IS NULL AND provider_subject IS NULL)),
-      CHECK (display_name IS NULL OR (length(display_name) >= 1 AND length(display_name) <= 40))
-    );
-
-    CREATE UNIQUE INDEX IF NOT EXISTS users_identity_idx
-      ON users (provider, provider_subject) WHERE provider_subject IS NOT NULL;
-
-    -- An email address only identifies an email-provider account. Google accounts keep their own
-    -- subject identity, so two providers can never be merged just by sharing an address.
-    CREATE UNIQUE INDEX IF NOT EXISTS users_email_identity_idx
-      ON users (email) WHERE provider = 'email';
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      last_seen_at TEXT NOT NULL,
-      user_agent TEXT
-    );
-    CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
-
-    CREATE TABLE IF NOT EXISTS oauth_states (
-      state_hash TEXT PRIMARY KEY,
-      nonce TEXT NOT NULL,
-      code_verifier TEXT NOT NULL,
-      next_path TEXT NOT NULL DEFAULT '/',
-      guest_user_id TEXT,
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      consumed_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS email_consent_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-      category TEXT NOT NULL,
-      granted INTEGER NOT NULL CHECK (granted IN (0, 1)),
-      source TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS email_consent_user_idx ON email_consent_events (user_id, id DESC);
-
-    CREATE TABLE IF NOT EXISTS app_states (
-      user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
-      data TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS email_jobs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-      category TEXT NOT NULL,
-      template TEXT NOT NULL,
-      payload TEXT NOT NULL DEFAULT '{}',
-      scheduled_for TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'cancelled', 'failed')),
-      dedupe_key TEXT,
-      created_at TEXT NOT NULL,
-      sent_at TEXT
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS email_jobs_dedupe_idx ON email_jobs (dedupe_key) WHERE dedupe_key IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS email_jobs_user_idx ON email_jobs (user_id, status);
-
-    CREATE TABLE IF NOT EXISTS rate_limits (
-      key TEXT PRIMARY KEY,
-      window_start INTEGER NOT NULL,
-      count INTEGER NOT NULL
-    );
-  `)
-
-  const row = db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined
-  if (!row || row.user_version < SCHEMA_VERSION) {
-    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+export class DatabaseNotConfiguredError extends Error {
+  constructor() {
+    super('DATABASE_URL is not configured')
+    this.name = 'DatabaseNotConfiguredError'
   }
 }
 
-export function getDb(): DatabaseSync {
-  if (globalThis.__sidequestDb) return globalThis.__sidequestDb
-  const dir = resolveDataDir()
-  mkdirSync(dir, { recursive: true })
-  const db = new DatabaseSync(path.join(dir, 'sidequest.sqlite'))
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
-  migrate(db)
-  globalThis.__sidequestDb = db
-  return db
+export function hasDatabaseConfig(): boolean {
+  return Boolean(process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim())
 }
 
-/** Test helper: drop the cached handle so a fresh SIDEQUEST_DATA_DIR is honoured. */
-export function closeDb(): void {
-  if (!globalThis.__sidequestDb) return
-  globalThis.__sidequestDb.close()
-  globalThis.__sidequestDb = undefined
+function buildPoolConfig() {
+  const raw = process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim()
+  if (!raw) throw new DatabaseNotConfiguredError()
+
+  const url = new URL(raw)
+  const sslMode = url.searchParams.get('sslmode')
+  // Drop the legacy sslmode flag (pg deprecates it) and verify TLS certificates explicitly instead.
+  url.searchParams.delete('sslmode')
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname)
+  const usesTls = !isLocal && sslMode !== 'disable'
+
+  // Only used by the test suite to isolate runs in a throwaway schema.
+  const schema = process.env.SIDEQUEST_DATABASE_SCHEMA?.trim()
+
+  return {
+    connectionString: url.toString(),
+    ssl: usesTls ? { rejectUnauthorized: true } : undefined,
+    options: schema && SCHEMA_PATTERN.test(schema) ? `-c search_path=${schema}` : undefined,
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+    statement_timeout: 15_000,
+    application_name: 'sidequest',
+  }
 }
 
-export function withTransaction<T>(fn: () => T): T {
-  const db = getDb()
-  db.exec('BEGIN IMMEDIATE')
+export function getPool(): Pool {
+  if (globalThis.__sidequestPool) return globalThis.__sidequestPool
+  const pool = new Pool(buildPoolConfig())
+  // Idle-client errors must never crash the serverless instance; the next query reconnects.
+  pool.on('error', (error) => {
+    console.error('[v0] postgres pool error:', error.message)
+  })
+  globalThis.__sidequestPool = pool
+  return pool
+}
+
+export type Queryable = Pick<Pool, 'query'>
+
+export async function dbQuery<T extends QueryResultRow = QueryResultRow>(text: string, params: unknown[] = []): Promise<T[]> {
+  const result = await getPool().query<T>(text, params)
+  return result.rows
+}
+
+export async function dbGet<T extends QueryResultRow = QueryResultRow>(text: string, params: unknown[] = []): Promise<T | null> {
+  const rows = await dbQuery<T>(text, params)
+  return rows[0] ?? null
+}
+
+/** Runs a statement and returns the number of affected rows. */
+export async function dbRun(text: string, params: unknown[] = []): Promise<number> {
+  const result = await getPool().query(text, params)
+  return result.rowCount ?? 0
+}
+
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await getPool().connect()
   try {
-    const result = fn()
-    db.exec('COMMIT')
+    await client.query('BEGIN')
+    const result = await fn(client)
+    await client.query('COMMIT')
     return result
   } catch (error) {
-    db.exec('ROLLBACK')
+    await client.query('ROLLBACK').catch(() => undefined)
     throw error
+  } finally {
+    client.release()
   }
+}
+
+/** Test helper: close the cached pool so a fresh configuration is picked up. */
+export async function closeDb(): Promise<void> {
+  const pool = globalThis.__sidequestPool
+  globalThis.__sidequestPool = undefined
+  if (pool) await pool.end().catch(() => undefined)
 }

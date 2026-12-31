@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   const viewer = await getViewer()
   const guestUserId = viewer.status === 'active' && viewer.user.provider === 'guest' ? viewer.user.id : null
 
-  const { state, nonce, codeChallenge } = createOAuthState({ nextPath, guestUserId })
+  const { state, nonce, codeChallenge } = await createOAuthState({ nextPath, guestUserId })
   const redirectUri = resolveGoogleRedirectUri(origin, config)
   const authUrl = buildGoogleAuthUrl({ config, redirectUri, state, nonce, codeChallenge })
 

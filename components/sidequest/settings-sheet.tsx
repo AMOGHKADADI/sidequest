@@ -30,7 +30,7 @@ interface SettingsSheetProps {
 
 /** Settings is a protected surface: it hosts AdSettings, never an ad slot. */
 export function SettingsSheet({ open, onClose, notify, account }: SettingsSheetProps) {
-  const { state, actions } = useSideQuest()
+  const { state, actions, saveStatus, retrySave } = useSideQuest()
   const [name, setName] = useState(state.answers.name)
   const [status, setStatus] = useState(state.answers.status)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -226,6 +226,36 @@ export function SettingsSheet({ open, onClose, notify, account }: SettingsSheetP
             Your bucket list, quests, notes and money entries are saved to this account and synced across your devices.
             Export a copy any time — resetting wipes the data but keeps your account and display name.
           </p>
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              'mt-3 flex items-center justify-between gap-2 rounded-tile px-3 py-2 text-[12px] font-semibold',
+              saveStatus.status === 'error' ? 'bg-coral text-coral-ink' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            {saveStatus.status === 'saved' ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
+                {saveStatus.at
+                  ? `saved to your account · ${new Date(saveStatus.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                  : 'saved to your account'}
+              </span>
+            ) : saveStatus.status === 'saving' ? (
+              <span>saving to your account…</span>
+            ) : (
+              <>
+                <span>couldn’t reach your account — changes are kept on this device.</span>
+                <button
+                  type="button"
+                  onClick={retrySave}
+                  className="shrink-0 rounded-full border-2 border-current px-3 py-1 text-[11.5px] font-bold uppercase tracking-wide"
+                >
+                  retry
+                </button>
+              </>
+            )}
+          </div>
           <div className="mt-3 flex flex-col gap-2">
             <button
               type="button"
@@ -269,6 +299,14 @@ export function SettingsSheet({ open, onClose, notify, account }: SettingsSheetP
 
         <p className="pb-2 text-center text-[11px] font-semibold leading-snug text-muted-foreground">
           SideQuest · plan · do · crash · recover · repeat
+        </p>
+        <p className="flex justify-center gap-4 pb-2 text-[11.5px] font-semibold text-muted-foreground">
+          <a href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+            privacy
+          </a>
+          <a href="/terms" className="underline underline-offset-2 hover:text-foreground">
+            terms
+          </a>
         </p>
       </div>
     </Sheet>
