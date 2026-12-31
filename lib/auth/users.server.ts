@@ -125,7 +125,7 @@ export async function createUser(input: CreateUserInput): Promise<{ user: UserRe
   const now = new Date().toISOString()
   const id = randomUUID()
   const subject = input.provider === 'guest' ? null : (input.providerSubject ?? null)
-  const email = input.provider === 'email' || input.provider === 'google' ? (input.email ?? null) : null
+  const email = input.provider === 'email' ? (input.email ?? null) : null
 
   if (input.provider !== 'guest' && subject) {
     const existing = await findUserByIdentity(input.provider, subject)
@@ -155,10 +155,6 @@ export async function createUser(input: CreateUserInput): Promise<{ user: UserRe
 
 export async function touchLastSignIn(userId: string, when: string = new Date().toISOString()): Promise<void> {
   await dbQuery('UPDATE users SET last_sign_in_at = $1 WHERE id = $2', [when, userId])
-}
-
-export async function refreshProviderEmail(userId: string, email: string, verified: boolean): Promise<void> {
-  await dbQuery('UPDATE users SET email = $1, email_verified = $2 WHERE id = $3', [email, verified === true, userId])
 }
 
 export async function setDisplayName(userId: string, displayName: string): Promise<UserRecord | null> {

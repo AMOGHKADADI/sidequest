@@ -14,15 +14,12 @@ import { OPTIONAL_EMAIL_CATEGORIES } from '@/lib/email/catalog'
 import { cn } from '@/lib/utils'
 
 import { AuthFrame, AuthProgress, AuthWordmark } from './auth-frame'
-import { GoogleSignIn } from './google-sign-in'
 
 const initialState: AuthFormState = { error: null }
 
 interface EmailPrefsScreenProps {
   user: PublicUser
   emailDeliveryConfigured: boolean
-  googleConfigured: boolean
-  googleMissing: string[]
   onEmail: () => void
 }
 
@@ -76,13 +73,7 @@ function GuestContinueButton() {
   )
 }
 
-export function EmailPrefsScreen({
-  user,
-  emailDeliveryConfigured,
-  googleConfigured,
-  googleMissing,
-  onEmail,
-}: EmailPrefsScreenProps) {
+export function EmailPrefsScreen({ user, emailDeliveryConfigured, onEmail }: EmailPrefsScreenProps) {
   const [state, formAction, pending] = useActionState(completeEmailPreferencesAction, initialState)
   const isGuest = user.isGuest
 
@@ -134,15 +125,14 @@ export function EmailPrefsScreen({
                 <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
                   your display name, bucket list and streak move over to the new account automatically.
                 </p>
-                <div className="mt-3 flex flex-col gap-3">
-                  <GoogleSignIn configured={googleConfigured} missing={googleMissing} size="md" next="/" />
+                <div className="mt-3">
                   <button
                     type="button"
                     onClick={onEmail}
                     className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-[14px] font-bold text-background transition hover:opacity-90 active:translate-y-px"
                   >
                     <Mail className="size-4" aria-hidden="true" />
-                    use email instead
+                    save my progress with email
                   </button>
                 </div>
               </section>

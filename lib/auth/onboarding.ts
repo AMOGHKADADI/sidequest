@@ -19,25 +19,13 @@ export function resolveOnboardingStage(user: OnboardingProfile | null | undefine
 
 /** Human-readable copy for every auth outcome that can land back on the welcome screen. */
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
-  google_unconfigured: 'Google sign-in isn’t switched on yet. Add your Google credentials to enable it, or continue with email below.',
-  google_cancelled: 'Google sign-in was cancelled. No problem — try again whenever you’re ready.',
-  google_denied: 'Google sign-in was cancelled before sharing your basic profile. Try again or use email instead.',
-  google_state: 'That sign-in link expired before it came back. Let’s try that again.',
-  google_unverified: 'Google didn’t confirm that email address, so we didn’t sign you in. Try again or use email instead.',
-  google_failed: 'Google sign-in didn’t go through. That one’s on us — give it another try.',
   session_expired: 'Your session timed out. Sign in again and we’ll pick up right where you left off.',
   rate_limited: 'Too many tries in a row. Take a breath and try again in a few minutes.',
+  account_deleted: 'Your account and everything saved with it have been deleted.',
+  save_failed: 'We couldn’t save that just now. Try again in a moment.',
 }
 
 export function authErrorMessage(code: string | null | undefined): string | null {
   if (!code) return null
-  return AUTH_ERROR_MESSAGES[code] ?? AUTH_ERROR_MESSAGES.google_failed
+  return AUTH_ERROR_MESSAGES[code] ?? null
 }
-
-export const GOOGLE_SETUP_STEPS = [
-  'Create an OAuth client ID (Web application) in Google Cloud Console → APIs & Services → Credentials.',
-  'Add your app origin to “Authorized JavaScript origins” (e.g. https://your-app.vercel.app).',
-  'Add <origin>/api/auth/google/callback to “Authorized redirect URIs” — one entry per origin you use, including your production domain and any preview URL.',
-  'On the OAuth consent screen, add your own Google account under “Test users”, or publish the app when you are ready for everyone.',
-  'Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET as project environment variables, then redeploy.',
-] as const

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { getRequestOrigin } from '@/lib/auth/google.server'
+import { getRequestOrigin } from '@/lib/auth/request.server'
 import {
   findReferrerByCode,
   isValidReferralCode,

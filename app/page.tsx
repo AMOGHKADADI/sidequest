@@ -4,7 +4,6 @@ import { AdManager } from '@/components/ads/ad-manager'
 import { AccountGate } from '@/components/auth/account-gate'
 import { SideQuestApp } from '@/components/sidequest/sidequest-app'
 import { getAdsServerContext } from '@/lib/ads/config.server'
-import { getGoogleConfig } from '@/lib/auth/google.server'
 import { authErrorMessage, resolveOnboardingStage } from '@/lib/auth/onboarding'
 import { getViewer } from '@/lib/auth/session.server'
 import type { AccountSummary } from '@/lib/auth/types'
@@ -28,12 +27,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
   const params = await searchParams
 
   const viewer = await getViewer()
-  const google = getGoogleConfig()
   const email = getEmailProviderStatus()
   const authCode = firstParam(params.auth)
   const wantsEmail = firstParam(params.email) === '1' || authCode === 'email'
 
-  const googleMissing = google.missing
   const emailMissing = email.missing
 
   if (viewer.status !== 'active') {
@@ -44,8 +41,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
           key={`signin:${viewer.status}`}
           stage="signin"
           user={null}
-          googleConfigured={google.configured}
-          googleMissing={googleMissing}
           emailDeliveryConfigured={email.configured}
           authError={authErrorMessage(authCode) ?? expiredNotice}
           startWithEmail={wantsEmail}
@@ -67,8 +62,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
           key={`upgrade:${user.id}`}
           stage="signin"
           user={publicUser}
-          googleConfigured={google.configured}
-          googleMissing={googleMissing}
           emailDeliveryConfigured={email.configured}
           authError={null}
           guestUpgrade
@@ -84,8 +77,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
           key={`${stage}:${user.id}`}
           stage={stage}
           user={publicUser}
-          googleConfigured={google.configured}
-          googleMissing={googleMissing}
           emailDeliveryConfigured={email.configured}
           authError={authErrorMessage(authCode)}
         />
@@ -95,8 +86,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
 
   const account: AccountSummary = {
     user: publicUser,
-    googleConfigured: google.configured,
-    googleMissing,
     emailDeliveryConfigured: email.configured,
     emailMissing,
     referral: user.provider === 'guest' ? null : await getReferralSummary(user.id),

@@ -7,15 +7,12 @@ import { emailAuthAction, type AuthFormState } from '@/lib/auth/actions'
 import { PASSWORD_MIN } from '@/lib/auth/validation'
 
 import { AuthFrame, AuthWordmark } from './auth-frame'
-import { GoogleSignIn } from './google-sign-in'
 
 type Mode = 'signin' | 'signup'
 
 interface EmailAuthScreenProps {
   initialMode?: Mode
   onBack?: () => void
-  googleConfigured: boolean
-  googleMissing: string[]
   emailDeliveryConfigured: boolean
 }
 
@@ -31,8 +28,6 @@ function EmailAuthForm({
   mode,
   setMode,
   onBack,
-  googleConfigured,
-  googleMissing,
   emailDeliveryConfigured,
 }: EmailAuthScreenProps & { mode: Mode; setMode: (mode: Mode) => void }) {
   const [state, formAction, pending] = useActionState(emailAuthAction, initialState)
@@ -174,14 +169,6 @@ function EmailAuthForm({
             </p>
           ) : null}
 
-          <div className="mt-auto pt-8">
-            <div className="mb-3 flex items-center gap-3" aria-hidden="true">
-              <span className="h-0.5 flex-1 rounded-full bg-border" />
-              <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">or</span>
-              <span className="h-0.5 flex-1 rounded-full bg-border" />
-            </div>
-            <GoogleSignIn configured={googleConfigured} missing={googleMissing} size="md" />
-          </div>
         </div>
       </main>
     </AuthFrame>

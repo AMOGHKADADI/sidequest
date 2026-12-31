@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
 
@@ -17,7 +17,6 @@ if (!process.env.DATABASE_URL) {
 
 import { hashPassword, verifyPassword } from '../lib/auth/credentials.server'
 import { closeDb, dbQuery, dbRun } from '../lib/auth/db.server'
-import { verifyJwtWithJwks } from '../lib/auth/google.server'
 import { runMigrations } from '../lib/auth/migrate.server'
 import { resolveOnboardingStage, authErrorMessage } from '../lib/auth/onboarding'
 import { hitRateLimit } from '../lib/auth/rate-limit.server'
@@ -170,8 +169,9 @@ describe('server onboarding state machine', () => {
   })
 
   it('maps auth outcomes to friendly messages', () => {
-    assert.match(authErrorMessage('google_cancelled') ?? '', /cancelled/i)
     assert.match(authErrorMessage('session_expired') ?? '', /timed out/i)
+    assert.match(authErrorMessage('rate_limited') ?? '', /too many/i)
+    assert.equal(authErrorMessage('email'), null)
     assert.equal(authErrorMessage(null), null)
   })
 })
@@ -205,20 +205,47 @@ describe('email consent catalog', () => {
 })
 
 describe('account persistence and isolation', () => {
-  it('creates Google accounts once per provider subject', async () => {
-    const first = await createUser({ provider: 'google', providerSubject: 'google-sub-1', email: 'kid@example.com', emailVerified: true })
-    const second = await createUser({ provider: 'google', providerSubject: 'google-sub-1', email: 'kid@example.com', emailVerified: true })
+  it('creates email accounts once per address', async () => {
+    const first = await createUser({
+      provider: 'email',
+      providerSubject: 'kid@example.com',
+      email: 'kid@example.com',
+      passwordHash: hashPassword('longenough1'),
+    })
+    const second = await createUser({
+      provider: 'email',
+      providerSubject: 'kid@example.com',
+      email: 'kid@example.com',
+      passwordHash: hashPassword('longenough1'),
+    })
     assert.equal(first.created, true)
     assert.equal(second.created, false)
     assert.equal(second.user.id, first.user.id)
   })
 
-  it('never merges a Google account into an email account that shares an address', async () => {
-    const emailUser = await createUser({ provider: 'email', providerSubject: 'shared@example.com', email: 'shared@example.com', passwordHash: hashPassword('longenough1') })
-    const googleUser = await createUser({ provider: 'google', providerSubject: 'google-sub-2', email: 'shared@example.com', emailVerified: true })
-    assert.equal(googleUser.created, true)
-    assert.notEqual(googleUser.user.id, emailUser.user.id)
+  it('refuses a second account for the same email address', async () => {
+    const emailUser = await createUser({
+      provider: 'email',
+      providerSubject: 'shared@example.com',
+      email: 'shared@example.com',
+      passwordHash: hashPassword('longenough1'),
+    })
+    await assert.rejects(() =>
+      dbQuery(
+        "INSERT INTO users (id, provider, provider_subject, email, password_hash, created_at) VALUES ($1, 'email', 'other@example.com', 'shared@example.com', 'h', now())",
+        [randomUUID()],
+      ),
+    )
     assert.equal((await findUserByIdentity('email', 'shared@example.com'))?.id, emailUser.user.id)
+  })
+
+  it('rejects Google provider rows for good', async () => {
+    await assert.rejects(() =>
+      dbQuery(
+        "INSERT INTO users (id, provider, provider_subject, email, email_verified, created_at) VALUES ($1, 'google', 'google-sub-x', 'retired@example.com', true, now())",
+        [randomUUID()],
+      ),
+    )
   })
 
   it('enforces database constraints for identity and display name', async () => {
@@ -240,7 +267,12 @@ describe('account persistence and isolation', () => {
   })
 
   it('saves email preferences with an append-only consent log', async () => {
-    const { user } = await createUser({ provider: 'google', providerSubject: 'google-sub-3', email: 'log@example.com', emailVerified: true })
+    const { user } = await createUser({
+      provider: 'email',
+      providerSubject: 'log@example.com',
+      email: 'log@example.com',
+      passwordHash: hashPassword('longenough1'),
+    })
     assert.equal(user.emailPrefsCompletedAt, null)
 
     const saved = await saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'onboarding_preferences')
@@ -264,13 +296,17 @@ describe('account persistence and isolation', () => {
   })
 
   it('keeps preferences and app state separate per account', async () => {
-    const a = (await createUser({ provider: 'google', providerSubject: 'google-sub-4', email: 'a@example.com', emailVerified: true })).user
-    const b = (await createUser({ provider: 'google', providerSubject: 'google-sub-5', email: 'b@example.com', emailVerified: true })).user
+    const a = (
+      await createUser({ provider: 'email', providerSubject: 'a@example.com', email: 'a@example.com', passwordHash: hashPassword('longenough1') })
+    ).user
+    const b = (
+      await createUser({ provider: 'email', providerSubject: 'b@example.com', email: 'b@example.com', passwordHash: hashPassword('longenough1') })
+    ).user
     await saveEmailPreferences(a.id, { productUpdates: true }, 'settings')
     await saveAppState(a.id, { version: 3, notes: ['a'] })
     assert.equal((await getAppState(a.id))?.data.includes('a'), true)
     assert.equal(await getAppState(b.id), null)
-    const freshB = await findUserByIdentity('google', 'google-sub-5')
+    const freshB = await findUserByIdentity('email', 'b@example.com')
     assert.equal(freshB?.preferences.productUpdates, false)
   })
 
@@ -294,10 +330,12 @@ describe('account persistence and isolation', () => {
     await saveAppState(guest.id, { version: 3, onboarded: true })
     await saveAppState(otherGuest.id, { version: 3, onboarded: false })
 
-    const account = (await createUser({ provider: 'google', providerSubject: 'google-sub-6', email: 'carry@example.com', emailVerified: true })).user
+    const account = (
+      await createUser({ provider: 'email', providerSubject: 'carry@example.com', email: 'carry@example.com', passwordHash: hashPassword('longenough1') })
+    ).user
     await adoptGuestData(guest.id, account.id)
 
-    assert.equal((await findUserByIdentity('google', 'google-sub-6'))?.displayName, 'guest mav')
+    assert.equal((await findUserByIdentity('email', 'carry@example.com'))?.displayName, 'guest mav')
     assert.equal((await getAppState(account.id))?.data.includes('true'), true)
     // Guest row is gone; the other guest's data is untouched.
     assert.equal((await dbQuery('SELECT id FROM users WHERE id = $1', [guest.id])).length, 0)
@@ -326,7 +364,13 @@ describe('email outbox respects consent and configuration', () => {
   })
 
   it('refuses to queue optional mail without consent, and queues it once opted in', async () => {
-    const { user } = await createUser({ provider: 'google', providerSubject: 'google-sub-7', email: 'outbox@example.com', emailVerified: true })
+    const { user } = await createUser({
+      provider: 'email',
+      providerSubject: 'outbox@example.com',
+      email: 'outbox@example.com',
+      passwordHash: hashPassword('longenough1'),
+      emailVerified: true,
+    })
     assert.deepEqual(await enqueueEmail({ userId: user.id, category: 'weekly_recap', template: 'weekly_recap' }), {
       queued: false,
       reason: 'no_consent',
@@ -345,7 +389,13 @@ describe('email outbox respects consent and configuration', () => {
   })
 
   it('schedules recurring jobs on opt-in and cancels them on opt-out', async () => {
-    const { user } = await createUser({ provider: 'google', providerSubject: 'google-sub-8', email: 'schedule@example.com', emailVerified: true })
+    const { user } = await createUser({
+      provider: 'email',
+      providerSubject: 'schedule@example.com',
+      email: 'schedule@example.com',
+      passwordHash: hashPassword('longenough1'),
+      emailVerified: true,
+    })
     await saveEmailPreferences(user.id, { weeklyRecap: true, monthlySummary: true }, 'settings')
     await syncRecurringEmailSchedule(user.id)
     const pending = (await listEmailJobs(user.id)).filter((job) => job.status === 'pending')
@@ -383,14 +433,18 @@ describe('referral attribution and reward integrity', () => {
       reason: 'self',
     })
 
-    // Same verified email opening a second provider account is not a new person.
-    const sameEmail = (await createUser({ provider: 'google', providerSubject: 'google-ref-dup', email: 'ref-owner@example.com', emailVerified: true })).user
+    // Same email address as the referrer is not a new person.
+    const sameEmail = (
+      await createUser({ provider: 'email', providerSubject: 'ref-dup@example.com', email: 'ref-dup@example.com', passwordHash: hashPassword('longenough1') })
+    ).user
     assert.deepEqual(await attachReferral({ code, referredUserId: sameEmail.id, referredEmail: 'ref-owner@example.com' }), {
       attached: false,
       reason: 'same_identity',
     })
 
-    const friend = (await createUser({ provider: 'google', providerSubject: 'google-ref-friend', email: 'friend@example.com', emailVerified: true })).user
+    const friend = (
+      await createUser({ provider: 'email', providerSubject: 'friend@example.com', email: 'friend@example.com', passwordHash: hashPassword('longenough1') })
+    ).user
     const attached = await attachReferral({ code, referredUserId: friend.id, referredEmail: 'friend@example.com' })
     assert.equal(attached.attached, true)
     // A second invite link clicked by the same account never re-attributes.
@@ -421,7 +475,9 @@ describe('referral attribution and reward integrity', () => {
     try {
       const referrer = (await createUser({ provider: 'email', providerSubject: 'qual-owner@example.com', email: 'qual-owner@example.com', passwordHash: hashPassword('longenough1') })).user
       const code = await getOrCreateReferralCode(referrer.id)
-      const friend = (await createUser({ provider: 'google', providerSubject: 'google-qual-friend', email: 'qual-friend@example.com', emailVerified: true })).user
+      const friend = (
+        await createUser({ provider: 'email', providerSubject: 'qual-friend@example.com', email: 'qual-friend@example.com', passwordHash: hashPassword('longenough1') })
+      ).user
       const attached = await attachReferral({ code, referredUserId: friend.id, referredEmail: 'qual-friend@example.com' })
       assert.equal(attached.attached, true)
 
@@ -459,7 +515,9 @@ describe('referral attribution and reward integrity', () => {
     try {
       const referrer = (await createUser({ provider: 'email', providerSubject: 'noflag-owner@example.com', email: 'noflag-owner@example.com', passwordHash: hashPassword('longenough1') })).user
       const code = await getOrCreateReferralCode(referrer.id)
-      const friend = (await createUser({ provider: 'google', providerSubject: 'google-noflag-friend', email: 'noflag-friend@example.com', emailVerified: true })).user
+      const friend = (
+        await createUser({ provider: 'email', providerSubject: 'noflag-friend@example.com', email: 'noflag-friend@example.com', passwordHash: hashPassword('longenough1') })
+      ).user
       await attachReferral({ code, referredUserId: friend.id, referredEmail: 'noflag-friend@example.com' })
       const result = await qualifyReferralForUser(friend.id)
       assert.deepEqual(result, { qualified: true, rewarded: false })
@@ -535,89 +593,5 @@ describe('2027 state validation', () => {
       validateSideQuestState({ version: 3, goals: Array.from({ length: 151 }, () => ({})), answers: {} }).ok,
       false,
     )
-  })
-})
-
-describe('Google ID token verification', () => {
-  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  const exported = publicKey.export({ format: 'jwk' }) as Record<string, unknown>
-  const keys = [{ ...exported, kid: 'test-key-1', alg: 'RS256', use: 'sig' }]
-
-  function signJwt(claims: Record<string, unknown>, header: Record<string, unknown> = { alg: 'RS256', kid: 'test-key-1', typ: 'JWT' }): string {
-    const headerSegment = Buffer.from(JSON.stringify(header)).toString('base64url')
-    const payloadSegment = Buffer.from(JSON.stringify(claims)).toString('base64url')
-    const signer = createSign('RSA-SHA256')
-    signer.update(`${headerSegment}.${payloadSegment}`)
-    const signature = signer.sign(privateKey).toString('base64url')
-    return `${headerSegment}.${payloadSegment}.${signature}`
-  }
-
-  const nowSeconds = Math.floor(Date.now() / 1000)
-  const baseClaims = {
-    iss: 'https://accounts.google.com',
-    aud: 'client-id-123',
-    sub: 'google-subject-xyz',
-    email: 'Kid@Example.com',
-    email_verified: true,
-    nonce: 'nonce-abc',
-    iat: nowSeconds - 10,
-    exp: nowSeconds + 3600,
-  }
-
-  it('accepts a correctly signed token and returns the identity', async () => {
-    const identity = await verifyJwtWithJwks({
-      idToken: signJwt(baseClaims),
-      keys,
-      clientId: 'client-id-123',
-      nonce: 'nonce-abc',
-    })
-    assert.equal(identity.subject, 'google-subject-xyz')
-    assert.equal(identity.email, 'kid@example.com')
-    assert.equal(identity.emailVerified, true)
-  })
-
-  it('rejects a token with the wrong nonce, audience, issuer, or expiry', async () => {
-    for (const claims of [
-      { ...baseClaims, nonce: 'other-nonce' },
-      { ...baseClaims, aud: 'someone-elses-client' },
-      { ...baseClaims, iss: 'https://evil.example' },
-      { ...baseClaims, exp: nowSeconds - 3600 },
-    ]) {
-      await assert.rejects(
-        verifyJwtWithJwks({ idToken: signJwt(claims), keys, clientId: 'client-id-123', nonce: 'nonce-abc' }),
-      )
-    }
-  })
-
-  it('rejects a tampered payload and an unsigned token', async () => {
-    const [header, , signature] = signJwt(baseClaims).split('.')
-    const forgedPayload = Buffer.from(JSON.stringify({ ...baseClaims, sub: 'attacker' })).toString('base64url')
-    await assert.rejects(
-      verifyJwtWithJwks({ idToken: `${header}.${forgedPayload}.${signature}`, keys, clientId: 'client-id-123', nonce: 'nonce-abc' }),
-    )
-
-    const unsignedHeader = Buffer.from(JSON.stringify({ alg: 'none', kid: 'test-key-1' })).toString('base64url')
-    const unsignedPayload = Buffer.from(JSON.stringify(baseClaims)).toString('base64url')
-    await assert.rejects(
-      verifyJwtWithJwks({ idToken: `${unsignedHeader}.${unsignedPayload}.`, keys, clientId: 'client-id-123', nonce: 'nonce-abc' }),
-    )
-  })
-
-  it('refuses an unverified Google email address', async () => {
-    const token = signJwt({ ...baseClaims, email_verified: false })
-    await assert.rejects(
-      verifyJwtWithJwks({ idToken: token, keys, clientId: 'client-id-123', nonce: 'nonce-abc' }),
-      /not verified|verified/i,
-    )
-  })
-
-  it('rejects a token signed by a different key', async () => {
-    const other = generateKeyPairSync('rsa', { modulusLength: 2048 })
-    const headerSegment = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'test-key-1' })).toString('base64url')
-    const payloadSegment = Buffer.from(JSON.stringify(baseClaims)).toString('base64url')
-    const signer = createSign('RSA-SHA256')
-    signer.update(`${headerSegment}.${payloadSegment}`)
-    const forged = `${headerSegment}.${payloadSegment}.${signer.sign(other.privateKey).toString('base64url')}`
-    await assert.rejects(verifyJwtWithJwks({ idToken: forged, keys, clientId: 'client-id-123', nonce: 'nonce-abc' }))
   })
 })

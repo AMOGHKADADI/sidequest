@@ -14,8 +14,6 @@ type GateStage = 'signin' | 'display_name' | 'email_prefs'
 interface AccountGateProps {
   stage: GateStage
   user: PublicUser | null
-  googleConfigured: boolean
-  googleMissing: string[]
   emailDeliveryConfigured: boolean
   authError: string | null
   /** Opens the email form straight away (e.g. came from “use email instead”). */
@@ -31,8 +29,6 @@ interface AccountGateProps {
 export function AccountGate({
   stage,
   user,
-  googleConfigured,
-  googleMissing,
   emailDeliveryConfigured,
   authError,
   startWithEmail = false,
@@ -47,8 +43,6 @@ export function AccountGate({
         onBack={() => {
           window.location.assign('/')
         }}
-        googleConfigured={googleConfigured}
-        googleMissing={googleMissing}
         emailDeliveryConfigured={emailDeliveryConfigured}
       />
     )
@@ -60,20 +54,11 @@ export function AccountGate({
         <EmailAuthScreen
           initialMode={emailMode}
           onBack={() => setEmailMode(null)}
-          googleConfigured={googleConfigured}
-          googleMissing={googleMissing}
           emailDeliveryConfigured={emailDeliveryConfigured}
         />
       )
     }
-    return (
-      <WelcomeScreen
-        googleConfigured={googleConfigured}
-        googleMissing={googleMissing}
-        authError={authError}
-        onEmail={(mode) => setEmailMode(mode)}
-      />
-    )
+    return <WelcomeScreen authError={authError} onEmail={(mode) => setEmailMode(mode)} />
   }
 
   if (stage === 'display_name') {
@@ -85,8 +70,6 @@ export function AccountGate({
       <EmailAuthScreen
         initialMode="signup"
         onBack={() => setEmailMode(null)}
-        googleConfigured={googleConfigured}
-        googleMissing={googleMissing}
         emailDeliveryConfigured={emailDeliveryConfigured}
       />
     )
@@ -96,8 +79,6 @@ export function AccountGate({
     <EmailPrefsScreen
       user={user}
       emailDeliveryConfigured={emailDeliveryConfigured}
-      googleConfigured={googleConfigured}
-      googleMissing={googleMissing}
       onEmail={() => setEmailMode('signup')}
     />
   )

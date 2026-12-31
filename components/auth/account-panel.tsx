@@ -9,7 +9,6 @@ import type { AccountSummary } from '@/lib/auth/types'
 import { OPTIONAL_EMAIL_CATEGORIES } from '@/lib/email/catalog'
 import { cn } from '@/lib/utils'
 
-import { GoogleLogo } from './google-logo'
 import { InvitePanel } from './invite-panel'
 
 interface AccountPanelProps {
@@ -19,7 +18,7 @@ interface AccountPanelProps {
 
 /** Settings → Account: who you are, which optional emails you get, and how to leave. */
 export function AccountPanel({ account, notify }: AccountPanelProps) {
-  const { user, googleConfigured, googleMissing, emailDeliveryConfigured, emailMissing } = account
+  const { user, emailDeliveryConfigured, emailMissing } = account
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [status, setStatus] = useState<string | null>(null)
@@ -77,21 +76,7 @@ export function AccountPanel({ account, notify }: AccountPanelProps) {
             You’re browsing as a guest. Your progress is saved for this browser for 30 days — add an account and we’ll
             carry your display name, bucket list and streak over with you.
           </p>
-          <div className="mt-3 flex flex-col gap-2">
-            {googleConfigured ? (
-              <a
-                href="/api/auth/google/start"
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-full border-2 border-card-line bg-background px-4 text-[13.5px] font-bold text-foreground transition hover:bg-muted active:translate-y-px"
-              >
-                <GoogleLogo className="size-4" />
-                continue with Google
-              </a>
-            ) : (
-              <p className="rounded-tile bg-muted px-3.5 py-2.5 text-[12px] leading-relaxed text-muted-foreground">
-                Google sign-in isn’t switched on yet — add {googleMissing.join(' + ') || 'Google credentials'} to enable
-                it, or use email below.
-              </p>
-            )}
+          <div className="mt-3">
             <a
               href="/?auth=email"
               className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-4 text-[13.5px] font-bold text-background transition hover:opacity-90 active:translate-y-px"
@@ -119,7 +104,7 @@ export function AccountPanel({ account, notify }: AccountPanelProps) {
             </span>
           </div>
           <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">
-            {user.provider === 'google' ? 'Signed in with Google.' : 'Signed in with email + password.'}{' '}
+            Signed in with email + password.{' '}
             {!user.emailVerified && !emailDeliveryConfigured
               ? 'Verification emails start once email delivery is switched on.'
               : null}

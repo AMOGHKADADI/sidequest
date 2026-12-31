@@ -1,6 +1,6 @@
 'use client'
 
-import { ChartColumn, Flag, House, Plus, User } from 'lucide-react'
+import { ChartColumn, Check, Flag, House, Plus, User } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AdConsentManager } from '@/components/ads/ad-consent-manager'
@@ -120,11 +120,12 @@ export function SideQuestApp({ account }: { account: AccountSummary }) {
             <li
               key={word}
               className={cn(
-                'rounded-md px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] text-lime-ink',
+                'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] text-lime-ink',
                 index % 2 === 0 ? 'bg-lime -rotate-3' : 'bg-card rotate-2',
               )}
             >
-              {word} ✓
+              {word}
+              <Check className="size-3" strokeWidth={3.4} aria-hidden="true" />
             </li>
           ))}
         </ul>

@@ -10,7 +10,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: 'What we store',
     body: [
-      'Account basics: your email address (or Google account email), a separate display name you choose, and optional email preferences.',
+      'Account basics: your email address, a separate display name you choose, and optional email preferences.',
       'Your SideQuest content: year intention, bucket list, goals, milestones, quests, completions, notes, focus sessions and recaps — stored as one private document attached to your account.',
       'A hashed session token in an http-only cookie so you stay signed in. The raw token is never written to the database.',
       'If you arrived through an invite link, which invite code brought you and whether you created your first 2027 goal. Invite codes do not contain your account id or any secret.',
@@ -33,13 +33,13 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: 'Deleting your account',
     body: [
-      'Signed-in accounts with an email or Google login can delete their account from Settings → Account. That removes the account, sessions, saved 2027 plan, email preferences, queued email and invite records in one step.',
+      'Signed-in accounts can delete their account from Settings → Account. That removes the account, sessions, saved 2027 plan, email preferences, queued email and invite records in one step.',
     ],
   },
   {
     title: 'Third parties',
     body: [
-      'Sign-in with Google is optional; if you use it, Google shares your verified email address with us. Email delivery (if enabled) is handled by our email provider. Hosting and database infrastructure is provided by Vercel and Neon.',
+      'Sign-in uses only your email address and a password we store as a salted hash. Email delivery (if enabled) is handled by our email provider. Hosting and database infrastructure is provided by Vercel and Neon.',
     ],
   },
 ]

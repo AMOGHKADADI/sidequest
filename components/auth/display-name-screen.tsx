@@ -5,12 +5,7 @@ import { useActionState, useState } from 'react'
 
 import { completeDisplayNameAction, signOutAction, type AuthFormState } from '@/lib/auth/actions'
 import type { PublicUser } from '@/lib/auth/types'
-import {
-  DISPLAY_NAME_MAX,
-  displayNameLength,
-  maskEmail,
-  validateDisplayName,
-} from '@/lib/auth/validation'
+import { DISPLAY_NAME_MAX, displayNameLength, validateDisplayName } from '@/lib/auth/validation'
 import { cn } from '@/lib/utils'
 
 import { AuthFrame, AuthProgress, AuthWordmark } from './auth-frame'
@@ -18,7 +13,6 @@ import { AuthFrame, AuthProgress, AuthWordmark } from './auth-frame'
 const initialState: AuthFormState = { error: null }
 
 function identityLine(user: PublicUser): string {
-  if (user.provider === 'google') return `signed in with Google · ${maskEmail(user.email)}`
   if (user.provider === 'email') return `signed in as ${user.email ?? ''}`
   return 'browsing as a guest'
 }
@@ -54,8 +48,8 @@ export function DisplayNameScreen({ user }: { user: PublicUser }) {
             what should we <span className="sq-highlight">call you</span>?
           </h1>
           <p className="mt-3 text-pretty text-[14px] leading-relaxed text-muted-foreground">
-            this is the name on your SideQuest — on quests, recaps and the little hype moments. Google confirms
-            you’re you, not what to call you. Only you can pick that.
+            this is the name on your SideQuest — on quests, recaps and the little hype moments. your sign-in confirms
+            you’re you, not what to call you. only you can pick that.
           </p>
 
           <p className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-full bg-lavender px-3 py-1 text-[11.5px] font-bold text-lavender-ink">

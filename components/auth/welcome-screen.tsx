@@ -6,11 +6,8 @@ import { useFormStatus } from 'react-dom'
 import { continueAsGuestAction } from '@/lib/auth/actions'
 
 import { AuthFrame, AuthWordmark } from './auth-frame'
-import { GoogleSignIn } from './google-sign-in'
 
 interface WelcomeScreenProps {
-  googleConfigured: boolean
-  googleMissing: string[]
   authError: string | null
   onEmail: (mode: 'signin' | 'signup') => void
 }
@@ -34,7 +31,7 @@ function GuestSubmitButton() {
   )
 }
 
-export function WelcomeScreen({ googleConfigured, googleMissing, authError, onEmail }: WelcomeScreenProps) {
+export function WelcomeScreen({ authError, onEmail }: WelcomeScreenProps) {
   return (
     <AuthFrame>
       <main className="sq-no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -76,14 +73,6 @@ export function WelcomeScreen({ googleConfigured, googleMissing, authError, onEm
           ) : null}
 
           <div className="mt-6 flex flex-col gap-3">
-            <GoogleSignIn configured={googleConfigured} missing={googleMissing} />
-
-            <div className="flex items-center gap-3" aria-hidden="true">
-              <span className="h-0.5 flex-1 rounded-full bg-border" />
-              <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">or</span>
-              <span className="h-0.5 flex-1 rounded-full bg-border" />
-            </div>
-
             <button
               type="button"
               onClick={() => onEmail('signup')}

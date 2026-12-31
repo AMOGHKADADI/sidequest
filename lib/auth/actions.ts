@@ -214,7 +214,7 @@ export async function deleteAccountAction(formData: FormData): Promise<{ ok: boo
   const viewer = await getViewer()
   if (viewer.status !== 'active') return { ok: false, error: 'your session timed out. sign in again.' }
   if (viewer.user.provider === 'guest') {
-    return { ok: false, error: 'guest passes don’t hold an account — sign in with email or Google to manage one.' }
+    return { ok: false, error: 'guest passes don’t hold an account — sign in with email to manage one.' }
   }
   if (formData.get('confirm') !== 'delete') {
     return { ok: false, error: 'type delete to confirm.' }
