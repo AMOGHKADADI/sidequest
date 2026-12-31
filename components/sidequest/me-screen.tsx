@@ -4,6 +4,7 @@ import { CalendarDays, Check, ChevronRight, Flame, Plus, Settings, StickyNote, T
 import { useMemo, useState } from 'react'
 
 import { DOMAIN_MAP, type DomainId } from '@/lib/sidequest/library'
+import { computeArchetype } from '@/lib/sidequest/archetype'
 import {
   BADGES,
   XP_RULES,
@@ -50,6 +51,7 @@ export function MeScreen({ onOpenSettings, onOpenCreate, onOpenNotes, onOpenMone
     [domains, state, now],
   )
   const earnedBadges = BADGES.filter((badge) => badge.earned(state, now)).length
+  const archetype = useMemo(() => computeArchetype(state.answers), [state.answers])
 
   const totalMilestones = state.goals.reduce((total, goal) => total + goal.milestones.length, 0)
   const doneMilestones = state.goals.reduce((total, goal) => total + goal.milestones.filter((ms) => ms.done).length, 0)
@@ -105,6 +107,32 @@ export function MeScreen({ onOpenSettings, onOpenCreate, onOpenNotes, onOpenMone
           <Settings className="size-6" strokeWidth={2.4} aria-hidden="true" />
         </button>
       </header>
+
+      {/* 2027 archetype — private, explainable, dismissible */}
+      {!state.archetypeOptOut ? (
+        <section
+          aria-labelledby="archetype-title"
+          className="sq-card-shadow mt-4 rounded-card border-2 border-card-line bg-lavender px-4 py-3.5 text-lavender-ink"
+        >
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] opacity-70">
+            your 2027 archetype · private
+          </p>
+          <h2 id="archetype-title" className="sq-display mt-1 text-[24px] leading-none">
+            {archetype.name}
+          </h2>
+          <p className="mt-1.5 text-[13px] font-semibold leading-snug opacity-90">{archetype.explanation}</p>
+          <button
+            type="button"
+            onClick={() => {
+              actions.setArchetypeOptOut(true)
+              notify('hidden. your plan stays yours.')
+            }}
+            className="mt-2.5 min-h-10 rounded-full border-2 border-lavender-ink/50 px-3.5 text-[11.5px] font-bold uppercase tracking-wide"
+          >
+            {"that's not me — hide this"}
+          </button>
+        </section>
+      ) : null}
 
       {/* Streak */}
       <button

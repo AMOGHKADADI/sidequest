@@ -11,14 +11,34 @@ import { BoltDoodle, SparkleDoodle } from './doodles'
 import { Mascot } from './mascot'
 import { Sheet } from './sheet'
 
-function buildShareText(input: { range: string; metrics: WeekMetrics; moment: string; energy: number }): string {
+export const CARD_FORMATS = {
+  post: { width: 1080, height: 1350, label: 'post', hint: '4:5' },
+  square: { width: 1080, height: 1080, label: 'square', hint: '1:1' },
+  story: { width: 1080, height: 1920, label: 'story', hint: '9:16' },
+} as const
+
+export type CardFormat = keyof typeof CARD_FORMATS
+
+interface ShareCardOptions {
+  includeMoment: boolean
+  includeName: boolean
+}
+
+function buildShareText(input: {
+  range: string
+  metrics: WeekMetrics
+  moment: string
+  energy: number
+  format: CardFormat
+  options: ShareCardOptions
+}): string {
   const lines = [
     `THE LORE THIS WEEK (${input.range}) — my sidequest`,
     `${input.metrics.questsCleared} quests cleared · ${input.metrics.crashoutsAvoided} crashouts avoided · ${input.metrics.lockedInLabel} locked in`,
     `main character energy: ${input.energy}%`,
   ]
-  if (input.moment.trim()) lines.push(`best moment: ${input.moment.trim()}`)
-  lines.push('SIDEQUEST · plan · do · crash · recover · repeat')
+  if (input.options.includeMoment && input.moment.trim()) lines.push(`best moment: ${input.moment.trim()}`)
+  lines.push(`card: ${CARD_FORMATS[input.format].hint} · SIDEQUEST · plan · do · crash · recover · repeat`)
   return lines.join('\n')
 }
 
@@ -50,9 +70,16 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   return lines
 }
 
-function drawLoreCard(input: { range: string; metrics: WeekMetrics; moment: string; energy: number; name: string }): HTMLCanvasElement {
-  const W = 1080
-  const H = 1350
+function drawLoreCard(input: {
+  range: string
+  metrics: WeekMetrics
+  moment: string
+  energy: number
+  name: string
+  format: CardFormat
+  options: ShareCardOptions
+}): HTMLCanvasElement {
+  const { width: W, height: H } = CARD_FORMATS[input.format]
   const canvas = document.createElement('canvas')
   canvas.width = W
   canvas.height = H
@@ -64,13 +91,19 @@ function drawLoreCard(input: { range: string; metrics: WeekMetrics; moment: stri
   ctx.fillStyle = '#fbf8f1'
   ctx.strokeStyle = '#121212'
   ctx.lineWidth = 8
-  roundedRect(ctx, 44, 44, W - 88, H - 88, 72)
+  roundedRect(ctx, 40, 40, W - 80, H - 80, 72)
   ctx.fill()
   ctx.stroke()
 
   const ink = '#121212'
   const display = '"Arial Black", "Helvetica Neue", Arial, sans-serif'
   const body = '"DM Sans", "Helvetica Neue", Arial, sans-serif'
+
+  // One 1080×1350 composition, scaled and centred for square and 9:16 story canvases.
+  const scale = Math.min(W / 1080, H / 1350)
+  ctx.save()
+  ctx.translate((W - 1080 * scale) / 2, (H - 1350 * scale) / 2)
+  ctx.scale(scale, scale)
 
   ctx.fillStyle = ink
   ctx.textBaseline = 'top'
@@ -110,7 +143,7 @@ function drawLoreCard(input: { range: string; metrics: WeekMetrics; moment: stri
   })
 
   ctx.fillStyle = '#d9f94b'
-  roundedRect(ctx, 96, 852, W - 192, 170, 40)
+  roundedRect(ctx, 96, 852, 888, 170, 40)
   ctx.fill()
   ctx.fillStyle = ink
   ctx.font = `700 28px ${body}`
@@ -124,25 +157,35 @@ function drawLoreCard(input: { range: string; metrics: WeekMetrics; moment: stri
   roundedRect(ctx, 430, 958, Math.max(30, (560 * input.energy) / 100), 30, 15)
   ctx.fill()
 
-  ctx.fillStyle = '#cdbdf8'
-  roundedRect(ctx, 96, 1054, W - 192, 164, 36)
-  ctx.fill()
-  ctx.fillStyle = ink
-  ctx.font = `700 26px ${body}`
-  ctx.fillText('best moment:', 128, 1074)
-  const momentText = input.moment.trim() || 'nothing logged. the week still counts.'
-  ctx.font = `italic 700 34px ${body}`
-  wrapLines(ctx, momentText, W - 260)
-    .slice(0, 2)
-    .forEach((line, index) => ctx.fillText(line, 128, 1116 + index * 42))
+  if (input.options.includeMoment) {
+    ctx.fillStyle = '#cdbdf8'
+    roundedRect(ctx, 96, 1054, 888, 164, 36)
+    ctx.fill()
+    ctx.fillStyle = ink
+    ctx.font = `700 26px ${body}`
+    ctx.fillText('best moment:', 128, 1074)
+    const momentText = input.moment.trim() || 'nothing logged. the week still counts.'
+    ctx.font = `italic 700 34px ${body}`
+    wrapLines(ctx, momentText, 888 - 64)
+      .slice(0, 2)
+      .forEach((line, index) => ctx.fillText(line, 128, 1116 + index * 42))
+  }
 
   ctx.fillStyle = ink
-  ctx.font = `900 30px ${display}`
-  ctx.fillText(`— ${input.name || 'legend'}`, 96, 1244)
   ctx.font = `700 24px ${body}`
   ctx.fillStyle = '#6b6760'
-  ctx.fillText('plan · do · crash · recover · repeat', W - 600, 1250)
+  if (input.options.includeName && input.name.trim()) {
+    ctx.font = `900 30px ${display}`
+    ctx.fillStyle = ink
+    ctx.fillText(`— ${input.name.trim().slice(0, 40)}`, 96, 1244)
+    ctx.font = `700 24px ${body}`
+    ctx.fillStyle = '#6b6760'
+    ctx.fillText('plan · do · crash · recover · repeat', 480, 1250)
+  } else {
+    ctx.fillText('plan · do · crash · recover · repeat', 96, 1250)
+  }
 
+  ctx.restore()
   return canvas
 }
 
@@ -158,6 +201,10 @@ export function RecapScreen({ notify }: { notify: (message: string) => void }) {
   const [momentDraft, setMomentDraft] = useState(savedMoment)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [canShare, setCanShare] = useState(false)
+  const [format, setFormat] = useState<CardFormat>('post')
+  const [includeMoment, setIncludeMoment] = useState(true)
+  const [includeName, setIncludeName] = useState(true)
+  const shareOptions = useMemo<ShareCardOptions>(() => ({ includeMoment, includeName }), [includeMoment, includeName])
   const savedRef = useRef(savedMoment)
   savedRef.current = savedMoment
 
@@ -171,7 +218,14 @@ export function RecapScreen({ notify }: { notify: (message: string) => void }) {
 
   const quietWeek = metrics.questsCleared === 0 && metrics.focusMinutes === 0 && metrics.habitsDone === 0 && metrics.xpEarned === 0
 
-  const shareText = buildShareText({ range, metrics, moment: savedMoment, energy: metrics.energy })
+  const shareText = buildShareText({
+    range,
+    metrics,
+    moment: savedMoment,
+    energy: metrics.energy,
+    format,
+    options: shareOptions,
+  })
 
   const saveMoment = () => {
     if (momentDraft !== savedRef.current) {
@@ -199,14 +253,22 @@ export function RecapScreen({ notify }: { notify: (message: string) => void }) {
 
   const downloadCard = () => {
     try {
-      const canvas = drawLoreCard({ range, metrics, moment: savedMoment, energy: metrics.energy, name: state.answers.name })
+      const canvas = drawLoreCard({
+        range,
+        metrics,
+        moment: savedMoment,
+        energy: metrics.energy,
+        name: state.answers.name,
+        format,
+        options: shareOptions,
+      })
       const link = document.createElement('a')
       link.href = canvas.toDataURL('image/png')
-      link.download = `sidequest-lore-${weekKey}.png`
+      link.download = `sidequest-lore-${weekKey}-${format}.png`
       document.body.appendChild(link)
       link.click()
       link.remove()
-      notify('lore card saved as an image.')
+      notify(`lore card saved as a ${CARD_FORMATS[format].hint} image.`)
     } catch {
       notify('could not build the image here. copy the text instead.')
     }
@@ -359,6 +421,44 @@ export function RecapScreen({ notify }: { notify: (message: string) => void }) {
         eyebrow="preview · only you can see this"
         surface="share_preview"
       >
+        <div className="mb-3 flex gap-2" role="group" aria-label="Card format">
+          {(Object.keys(CARD_FORMATS) as CardFormat[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={format === key}
+              onClick={() => setFormat(key)}
+              className={cn(
+                'min-h-11 flex-1 rounded-full border-2 border-card-line px-2 text-[11.5px] font-bold uppercase tracking-wide transition active:translate-y-px',
+                format === key ? 'bg-lime text-lime-ink' : 'bg-card text-foreground hover:bg-muted',
+              )}
+            >
+              {CARD_FORMATS[key].label}
+              <span className="block text-[10px] font-semibold opacity-70">{CARD_FORMATS[key].hint}</span>
+            </button>
+          ))}
+        </div>
+        <fieldset className="mb-3 flex flex-col gap-2">
+          <legend className="sr-only">What to include on the card</legend>
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-tile border-2 border-card-line bg-card px-3.5 py-2 text-[12.5px] font-bold text-card-foreground">
+            include my best moment
+            <input
+              type="checkbox"
+              checked={includeMoment}
+              onChange={(event) => setIncludeMoment(event.target.checked)}
+              className="size-5 accent-[#121212]"
+            />
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-tile border-2 border-card-line bg-card px-3.5 py-2 text-[12.5px] font-bold text-card-foreground">
+            include my display name
+            <input
+              type="checkbox"
+              checked={includeName}
+              onChange={(event) => setIncludeName(event.target.checked)}
+              className="size-5 accent-[#121212]"
+            />
+          </label>
+        </fieldset>
         <div data-share-card="true" className="rounded-card bg-lavender p-4 text-lavender-ink">
           <div className="flex items-center justify-between">
             <span className="sq-display text-[18px] leading-none">SIDEQUEST</span>
@@ -390,19 +490,25 @@ export function RecapScreen({ notify }: { notify: (message: string) => void }) {
               <dd className="sq-display mt-0.5 text-[22px] tabular-nums">{metrics.energy}%</dd>
             </div>
           </dl>
-          {savedMoment.trim() ? (
+          {includeMoment && savedMoment.trim() ? (
             <p className="mt-3 rounded-tile bg-lavender-ink/10 px-3 py-2.5 text-pretty text-center text-[15px] font-semibold italic leading-snug">
               “{savedMoment.trim()}”
             </p>
           ) : null}
           <div className="mt-3 flex items-end justify-between gap-3">
-            <p className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-70">plan · do · crash · recover · repeat</p>
+            <div>
+              {includeName && state.answers.name ? (
+                <p className="sq-display text-[14px] leading-none">— {state.answers.name}</p>
+              ) : null}
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] opacity-70">plan · do · crash · recover · repeat</p>
+            </div>
             <Mascot variant="cheer" className="w-14" />
           </div>
         </div>
 
         <p className="mt-3 rounded-tile bg-muted px-3 py-2 text-[12px] font-medium leading-snug text-foreground">
-          This card only includes the numbers above and your best moment. Notes, money entries, mood and quest titles are never included.
+          This card only includes the numbers above, plus your best moment and display name if you leave them switched on.
+          Your email, notes, money entries, mood and quest titles are never included.
         </p>
 
         <div className="mt-4 flex flex-col gap-2">

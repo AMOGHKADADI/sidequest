@@ -1,9 +1,13 @@
 'use client'
 
 import { Bell, Check, Download, RefreshCw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 
 import { AdSettings } from '@/components/ads/ad-settings'
+import { AccountPanel } from '@/components/auth/account-panel'
+import { updateDisplayNameAction } from '@/lib/auth/actions'
+import type { AccountSummary } from '@/lib/auth/types'
+import { DISPLAY_NAME_MAX } from '@/lib/auth/validation'
 import { STATUS_OPTIONS } from '@/lib/sidequest/library'
 import { STATE_STORAGE_KEY, useSideQuest } from '@/lib/sidequest/store'
 import { cn } from '@/lib/utils'
@@ -21,15 +25,17 @@ interface SettingsSheetProps {
   open: boolean
   onClose: () => void
   notify: (message: string) => void
+  account: AccountSummary
 }
 
 /** Settings is a protected surface: it hosts AdSettings, never an ad slot. */
-export function SettingsSheet({ open, onClose, notify }: SettingsSheetProps) {
-  const { state, actions } = useSideQuest()
+export function SettingsSheet({ open, onClose, notify, account }: SettingsSheetProps) {
+  const { state, actions, saveStatus, retrySave } = useSideQuest()
   const [name, setName] = useState(state.answers.name)
   const [status, setStatus] = useState(state.answers.status)
   const [confirmReset, setConfirmReset] = useState(false)
   const [permission, setPermission] = useState<PermissionState>('unsupported')
+  const [savingName, startSavingName] = useTransition()
 
   useEffect(() => {
     if (!open) return
@@ -40,8 +46,18 @@ export function SettingsSheet({ open, onClose, notify }: SettingsSheetProps) {
   }, [open, state.answers.name, state.answers.status])
 
   const saveProfile = () => {
-    actions.setProfile({ name, statusLabel: status })
-    notify('saved. future-you says thanks.')
+    // The display name is part of the account profile, so the server validates and stores it.
+    startSavingName(async () => {
+      const formData = new FormData()
+      formData.set('displayName', name)
+      const result = await updateDisplayNameAction(formData)
+      if (!result.ok) {
+        notify(result.error ?? 'couldn’t save that. try again.')
+        return
+      }
+      actions.setProfile({ name: result.value ?? name, statusLabel: status })
+      notify('saved. future-you says thanks.')
+    })
   }
 
   const exportData = () => {
@@ -100,7 +116,7 @@ export function SettingsSheet({ open, onClose, notify }: SettingsSheetProps) {
               <input
                 id="profile-name"
                 value={name}
-                maxLength={24}
+                maxLength={DISPLAY_NAME_MAX}
                 onChange={(event) => setName(event.target.value)}
                 className="mt-1 h-12 w-full rounded-tile border-2 border-card-line bg-background px-3.5 text-[14px] font-semibold text-foreground"
               />
@@ -127,13 +143,15 @@ export function SettingsSheet({ open, onClose, notify }: SettingsSheetProps) {
             <button
               type="button"
               onClick={saveProfile}
-              disabled={name === state.answers.name && status === state.answers.status}
+              disabled={savingName || (name === state.answers.name && status === state.answers.status)}
               className="min-h-12 rounded-full bg-lime px-4 text-[13px] font-bold text-lime-ink ring-2 ring-card-line transition hover:brightness-95 active:translate-y-px disabled:opacity-45"
             >
-              save profile
+              {savingName ? 'saving…' : 'save profile'}
             </button>
           </div>
         </section>
+
+        <AccountPanel key={JSON.stringify(account.user.preferences)} account={account} notify={notify} />
 
         <section aria-labelledby="nudge-settings-title" className="rounded-card bg-card p-4 text-card-foreground">
           <div className="flex items-center gap-2">
@@ -205,9 +223,39 @@ export function SettingsSheet({ open, onClose, notify }: SettingsSheetProps) {
             Your data
           </h3>
           <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
-            Quests, notes and money entries stay on this device. There is no account and no cloud sync yet, so export before
-            switching devices.
+            Your bucket list, quests, notes and money entries are saved to this account and synced across your devices.
+            Export a copy any time — resetting wipes the data but keeps your account and display name.
           </p>
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              'mt-3 flex items-center justify-between gap-2 rounded-tile px-3 py-2 text-[12px] font-semibold',
+              saveStatus.status === 'error' ? 'bg-coral text-coral-ink' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            {saveStatus.status === 'saved' ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
+                {saveStatus.at
+                  ? `saved to your account · ${new Date(saveStatus.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                  : 'saved to your account'}
+              </span>
+            ) : saveStatus.status === 'saving' ? (
+              <span>saving to your account…</span>
+            ) : (
+              <>
+                <span>couldn’t reach your account — changes are kept on this device.</span>
+                <button
+                  type="button"
+                  onClick={retrySave}
+                  className="shrink-0 rounded-full border-2 border-current px-3 py-1 text-[11.5px] font-bold uppercase tracking-wide"
+                >
+                  retry
+                </button>
+              </>
+            )}
+          </div>
           <div className="mt-3 flex flex-col gap-2">
             <button
               type="button"
@@ -251,6 +299,14 @@ export function SettingsSheet({ open, onClose, notify }: SettingsSheetProps) {
 
         <p className="pb-2 text-center text-[11px] font-semibold leading-snug text-muted-foreground">
           SideQuest · plan · do · crash · recover · repeat
+        </p>
+        <p className="flex justify-center gap-4 pb-2 text-[11.5px] font-semibold text-muted-foreground">
+          <a href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+            privacy
+          </a>
+          <a href="/terms" className="underline underline-offset-2 hover:text-foreground">
+            terms
+          </a>
         </p>
       </div>
     </Sheet>

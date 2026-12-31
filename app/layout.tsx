@@ -15,9 +15,9 @@ const archivoBlack = Archivo_Black({
 })
 
 export const metadata: Metadata = {
-  title: 'SideQuest — the Gen Z planner for real life',
+  title: 'SideQuest — make 2027 a year worth remembering',
   description:
-    'Plan. Do. Crash. Recover. Repeat. SideQuest turns your 2027 goals into daily quests, keeps your streak alive, and turns your week into shareable lore.',
+    'Plan. Do. Crash. Recover. Repeat. SideQuest turns your 2027 bucket list into goals, milestones and tiny daily quests, keeps your progress on your account, and turns your week into shareable lore.',
   generator: 'v0.app',
   applicationName: 'SideQuest',
   icons: {
@@ -40,6 +40,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${dmSans.variable} ${archivoBlack.variable} bg-backdrop`}>
+      <head>
+        {/* Ads slot: Google AdSense loader (async, non-blocking). */}
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5099095840765882"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-dvh bg-backdrop font-sans text-foreground antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
