@@ -25,6 +25,47 @@ import {
   type OnboardingAnswers,
 } from './plan'
 import { analyzeWinAnswer, isWinAnswerAnalysis, type WinInterpretation } from './win-interview'
+import {
+  addBlock,
+  addCategory,
+  addList,
+  addSubtask,
+  addTask,
+  createInitialPlanner,
+  deleteBlock,
+  deleteCategory,
+  deleteList,
+  deleteSubtask,
+  deleteTask,
+  moveBlock,
+  moveTaskToDate,
+  quickAddTask,
+  removeTagEverywhere,
+  reorderTasks,
+  sanitizePlanner,
+  toggleSubtask,
+  toggleTask,
+  updateBlock,
+  updateCategory,
+  updateList,
+  updateSettings,
+  updateTask,
+  type BlockPatch,
+  type NewBlockInput,
+  type NewTaskInput,
+  type PlannerBlockKind,
+  type PlannerCategory,
+  type PlannerColor,
+  type PlannerList,
+  type PlannerSettings,
+  type PlannerState,
+  type PlannerTask,
+  type PlannerView,
+  type QuickAddResult,
+  type TaskPatch,
+  type TaskPriority,
+  type TaskRecurrence,
+} from './planner'
 
 export const STATE_STORAGE_KEY = 'sidequest.state.v3'
 
@@ -167,8 +208,24 @@ export interface SideQuestState {
   moods: Record<string, Mood>
   energy: Record<string, number>
   recapBestMoments: Record<string, string>
+  /** Custom to-do lists, timetable and planning preferences. */
+  planner: PlannerState
   /** True once the person says the suggested 2027 archetype isn't them. */
   archetypeOptOut?: boolean
+}
+
+export type {
+  PlannerBlockKind,
+  PlannerCategory,
+  PlannerColor,
+  PlannerList,
+  PlannerSettings,
+  PlannerState,
+  PlannerTask,
+  PlannerView,
+  QuickAddResult,
+  TaskPriority,
+  TaskRecurrence,
 }
 
 export function createInitialState(): SideQuestState {
@@ -189,6 +246,7 @@ export function createInitialState(): SideQuestState {
     moods: {},
     energy: {},
     recapBestMoments: {},
+    planner: createInitialPlanner(),
   }
 }
 
@@ -677,6 +735,29 @@ export interface SideQuestActions {
   addFocusSession: (input: { minutes: number; label: string; qualifying: boolean }) => void
   setBestMoment: (weekKey: string, text: string) => void
   setArchetypeOptOut: (hidden: boolean) => void
+  /* Planner — custom lists, tasks, timetable blocks and preferences. */
+  addPlannerList: (input: { name: string; color?: PlannerColor }) => boolean
+  updatePlannerList: (id: string, patch: { name?: string; color?: PlannerColor }) => void
+  deletePlannerList: (id: string) => boolean
+  addPlannerCategory: (input: { name: string; color?: PlannerColor }) => boolean
+  updatePlannerCategory: (id: string, patch: { name?: string; color?: PlannerColor }) => void
+  deletePlannerCategory: (id: string) => void
+  addPlannerTask: (input: NewTaskInput) => void
+  quickAddPlannerTask: (listId: string, text: string, defaultDueDate?: string) => QuickAddResult | null
+  updatePlannerTask: (id: string, patch: TaskPatch) => void
+  togglePlannerTask: (id: string) => void
+  deletePlannerTask: (id: string) => void
+  reorderPlannerTasks: (listId: string, orderedIds: string[]) => void
+  addPlannerSubtask: (taskId: string, title: string) => void
+  togglePlannerSubtask: (taskId: string, subtaskId: string) => void
+  deletePlannerSubtask: (taskId: string, subtaskId: string) => void
+  movePlannerTaskToDay: (taskId: string, dateKey: string) => void
+  removePlannerTag: (tag: string) => void
+  addPlannerBlock: (input: NewBlockInput) => void
+  updatePlannerBlock: (id: string, patch: BlockPatch) => void
+  deletePlannerBlock: (id: string) => void
+  movePlannerBlock: (id: string, move: { start?: number; date?: string; weekday?: number }) => void
+  updatePlannerSettings: (patch: Partial<PlannerSettings>) => void
   resetAll: () => void
 }
 
@@ -744,6 +825,7 @@ function parseStoredState(raw: string | null): SideQuestState | null {
       energy: parsed.energy && typeof parsed.energy === 'object' ? parsed.energy : {},
       recapBestMoments:
         parsed.recapBestMoments && typeof parsed.recapBestMoments === 'object' ? parsed.recapBestMoments : {},
+      planner: sanitizePlanner(parsed.planner),
       archetypeOptOut: parsed.archetypeOptOut === true,
     }
   } catch {
@@ -858,6 +940,13 @@ export function SideQuestProvider({ children, userId, initialStateJson, displayN
     window.addEventListener('online', onOnline)
     return () => window.removeEventListener('online', onOnline)
   }, [hydrated, persistCurrent])
+
+  const mutatePlanner = useCallback((update: (planner: PlannerState) => PlannerState) => {
+    setState((prev) => {
+      const next = update(prev.planner)
+      return next === prev.planner ? prev : { ...prev, planner: next }
+    })
+  }, [])
 
   const actions = useMemo<SideQuestActions>(
     () => ({
@@ -1128,6 +1217,70 @@ export function SideQuestProvider({ children, userId, initialStateJson, displayN
 
       setArchetypeOptOut: (hidden) => setState((prev) => ({ ...prev, archetypeOptOut: hidden })),
 
+      addPlannerList: (input) => {
+        const result = addList(stateRef.current.planner, input)
+        if (!result.id) return false
+        mutatePlanner((planner) => addList(planner, input).planner)
+        return true
+      },
+
+      updatePlannerList: (id, patch) => mutatePlanner((planner) => updateList(planner, id, patch)),
+
+      deletePlannerList: (id) => {
+        const planner = stateRef.current.planner
+        if (planner.lists.length <= 1 || !planner.lists.some((list) => list.id === id)) return false
+        mutatePlanner((current) => deleteList(current, id))
+        return true
+      },
+
+      addPlannerCategory: (input) => {
+        const result = addCategory(stateRef.current.planner, input)
+        if (!result.id) return false
+        mutatePlanner((planner) => addCategory(planner, input).planner)
+        return true
+      },
+
+      updatePlannerCategory: (id, patch) => mutatePlanner((planner) => updateCategory(planner, id, patch)),
+
+      deletePlannerCategory: (id) => mutatePlanner((planner) => deleteCategory(planner, id)),
+
+      addPlannerTask: (input) => mutatePlanner((planner) => addTask(planner, input).planner),
+
+      quickAddPlannerTask: (listId, text, defaultDueDate = '') => {
+        const result = quickAddTask(stateRef.current.planner, listId, text, new Date(), defaultDueDate)
+        if (!result) return null
+        mutatePlanner((planner) => quickAddTask(planner, listId, text, new Date(), defaultDueDate)?.planner ?? planner)
+        return result.result
+      },
+
+      updatePlannerTask: (id, patch) => mutatePlanner((planner) => updateTask(planner, id, patch)),
+
+      togglePlannerTask: (id) => mutatePlanner((planner) => toggleTask(planner, id).planner),
+
+      deletePlannerTask: (id) => mutatePlanner((planner) => deleteTask(planner, id)),
+
+      reorderPlannerTasks: (listId, orderedIds) => mutatePlanner((planner) => reorderTasks(planner, listId, orderedIds)),
+
+      addPlannerSubtask: (taskId, title) => mutatePlanner((planner) => addSubtask(planner, taskId, title)),
+
+      togglePlannerSubtask: (taskId, subtaskId) => mutatePlanner((planner) => toggleSubtask(planner, taskId, subtaskId)),
+
+      deletePlannerSubtask: (taskId, subtaskId) => mutatePlanner((planner) => deleteSubtask(planner, taskId, subtaskId)),
+
+      movePlannerTaskToDay: (taskId, dateKey) => mutatePlanner((planner) => moveTaskToDate(planner, taskId, dateKey)),
+
+      removePlannerTag: (tag) => mutatePlanner((planner) => removeTagEverywhere(planner, tag)),
+
+      addPlannerBlock: (input) => mutatePlanner((planner) => addBlock(planner, input).planner),
+
+      updatePlannerBlock: (id, patch) => mutatePlanner((planner) => updateBlock(planner, id, patch)),
+
+      deletePlannerBlock: (id) => mutatePlanner((planner) => deleteBlock(planner, id)),
+
+      movePlannerBlock: (id, move) => mutatePlanner((planner) => moveBlock(planner, id, move)),
+
+      updatePlannerSettings: (patch) => mutatePlanner((planner) => updateSettings(planner, patch)),
+
       resetAll: () => {
         try {
           window.localStorage.removeItem(storageKey)
@@ -1139,7 +1292,7 @@ export function SideQuestProvider({ children, userId, initialStateJson, displayN
         setState((prev) => withDisplayName(createInitialState(), prev.answers.name))
       },
     }),
-    [storageKey],
+    [storageKey, mutatePlanner],
   )
 
   const retrySave = useCallback(() => {

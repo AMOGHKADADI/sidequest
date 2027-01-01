@@ -4,6 +4,7 @@ import { Bell, Check, ChevronRight, Plus, Play, Target } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 
 import { localDateKey } from '@/lib/sidequest/plan'
+import { blocksOnDate, formatMinutes, plannerProgress } from '@/lib/sidequest/planner'
 import {
   buildNudges,
   completedTodayCount,
@@ -36,10 +37,11 @@ interface HomeScreenProps {
   onStartFocus: () => void
   onOpenSettings: () => void
   onGoQuests: () => void
+  onOpenPlan: () => void
   notify: (message: string) => void
 }
 
-export function HomeScreen({ onStartFocus, onOpenSettings, onGoQuests, notify }: HomeScreenProps) {
+export function HomeScreen({ onStartFocus, onOpenSettings, onGoQuests, onOpenPlan, notify }: HomeScreenProps) {
   const { state, actions } = useSideQuest()
   const [nudgesOpen, setNudgesOpen] = useState(false)
   const [addingArc, setAddingArc] = useState(false)
@@ -52,6 +54,12 @@ export function HomeScreen({ onStartFocus, onOpenSettings, onGoQuests, notify }:
   const nudges = buildNudges(state, now)
   const mood = state.moods[todayKey] ?? null
   const energy = state.energy[todayKey] ?? null
+
+  const planProgress = plannerProgress(state.planner, todayKey)
+  const todaysBlocks = blocksOnDate(state.planner, todayKey)
+  const nowMinutes = now.getHours() * 60 + now.getMinutes()
+  const nextBlock = todaysBlocks.find((block) => block.start + block.duration > nowMinutes)
+  const tasksOnPlate = planProgress.todayRemaining
 
   const submitArcItem = (event: FormEvent) => {
     event.preventDefault()
@@ -192,6 +200,45 @@ export function HomeScreen({ onStartFocus, onOpenSettings, onGoQuests, notify }:
             add to today&apos;s arc
           </button>
         )}
+      </section>
+
+      {/* Today's plan — compact bridge into the planner */}
+      <section aria-labelledby="home-plan-title" className="sq-card-shadow mt-3 rounded-card border-2 border-card-line bg-card p-3.5 text-card-foreground">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-muted-foreground">today&apos;s plan</p>
+            <h2 id="home-plan-title" className="mt-0.5 text-[16px] font-extrabold leading-tight">
+              {planProgress.todayDone + tasksOnPlate === 0
+                ? 'nothing on the list yet.'
+                : tasksOnPlate === 0
+                  ? 'all clear for today.'
+                  : `${planProgress.todayDone} done · ${tasksOnPlate} to go.`}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPlan}
+            aria-label="Open your planner"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-lime text-lime-ink transition hover:brightness-95 active:translate-y-px"
+          >
+            <ChevronRight className="size-5" strokeWidth={3} aria-hidden="true" />
+          </button>
+        </div>
+        <div aria-hidden="true" className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-muted p-0.5">
+          <div className="h-full rounded-full bg-lime transition-[width]" style={{ width: `${Math.max(4, planProgress.todayPercent)}%` }} />
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px] font-bold">
+          <span>
+            {planProgress.todayDone + tasksOnPlate === 0 ? 'add a task or a block' : `${planProgress.todayPercent}% of today done`}
+          </span>
+          <span className="min-w-0 truncate text-muted-foreground">
+            {nextBlock
+              ? `next: ${formatMinutes(nextBlock.start, state.planner.settings.timeFormat)} · ${nextBlock.title}`
+              : todaysBlocks.length > 0
+                ? 'blocks done for today'
+                : 'no blocks yet today'}
+          </span>
+        </div>
       </section>
 
       {/* Mood + energy */}

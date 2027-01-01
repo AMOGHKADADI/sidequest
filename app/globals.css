@@ -37,6 +37,10 @@
   --color-coral-ink: var(--coral-ink);
   --color-paper-tone: var(--paper-tone);
   --color-paper-tone-ink: var(--paper-tone-ink);
+  --color-sky: var(--sky);
+  --color-sky-ink: var(--sky-ink);
+  --color-sun: var(--sun);
+  --color-sun-ink: var(--sun-ink);
 
   --color-sponsor-bg: var(--sponsor-bg);
   --color-sponsor-fg: var(--sponsor-fg);
@@ -91,6 +95,11 @@
   --coral-ink: #121212;
   --paper-tone: #efece4;
   --paper-tone-ink: #121212;
+
+  --sky: #a9dcff;
+  --sky-ink: #121212;
+  --sun: #ffd166;
+  --sun-ink: #121212;
 
   --sponsor-bg: #121212;
   --sponsor-fg: #fbf8f1;
