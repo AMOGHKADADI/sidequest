@@ -1,9 +1,10 @@
 # SideQuest 2027 — Advertising integration
 
 SideQuest ships with a complete advertising **architecture** that is **off by default**.
-No ad network, sponsor, campaign or tracking technology is configured or bundled.
-With the default environment the app loads zero ad code, renders zero sponsored
-placements, shows no consent prompt and sends no ad analytics.
+No ad network, sponsor, campaign or tracking technology is configured or bundled,
+apart from the Google AdSense site-verification loader described below.
+With the default environment the app renders zero sponsored placements, shows no
+consent prompt and sends no ad analytics.
 
 This document covers what exists, how to turn it on safely, and what still has to be
 configured before real advertising can run.
@@ -225,6 +226,12 @@ These are real gaps, not hidden assumptions:
 
 - **No ad network is connected.** Only the first-party (house) direct-sold
   adapter exists and no real sponsor campaigns are configured.
+- **Google AdSense site-verification loader is installed.** `app/layout.tsx`
+  loads `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5099095840765882`
+  (async, `crossorigin="anonymous"`) in the document `<head>` on every page so
+  Google can verify site ownership. No ad units or placements are configured, so
+  no ads are requested or rendered until AdSense approves the site and an
+  AdSense adapter is added.
 - **No database or auth exists in this workspace.** SideQuest currently stores
   its state in the browser (`localStorage`), so there is no sign-up, multi-device
   sync or server-side per-user cap enforcement. The cap is per browser.
