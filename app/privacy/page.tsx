@@ -42,6 +42,14 @@ const SECTIONS: { title: string; body: string[] }[] = [
       'Sign-in uses only your email address and a password we store as a salted hash. Email delivery (if enabled) is handled by our email provider. Hosting and database infrastructure is provided by Vercel and Neon.',
     ],
   },
+  {
+    title: 'Advertising and cookies',
+    body: [
+      'SideQuest loads the Google AdSense script on every page so Google can verify that we own this site. Until our AdSense application is approved, that script does not serve ads.',
+      'Once ads are approved, Google and its partners may use cookies and similar technologies to serve, measure and personalise ads. You can manage personalised advertising in your Google Ads Settings or opt out of third-party vendor cookies at aboutads.info/choices.',
+      'We never send your goals, notes, moods, money entries or account details to Google. Optional sponsor slots inside the app are off by default and only appear after you choose to allow contextual ads in Settings.',
+    ],
+  },
 ]
 
 export default function PrivacyPage() {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import {
@@ -573,5 +574,23 @@ describe('server configuration', () => {
     const config = getPublicAdsConfig({ ...env, ADS_REWARDED_ENABLED: 'true' })
     assert.equal(config.rewarded.supported, false)
     assert.equal(config.rewarded.enabled, false)
+  })
+})
+
+describe('Google AdSense ownership loader', () => {
+  const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8')
+
+  it('mounts exactly one AdSense loader for the confirmed publisher ID', () => {
+    const loaders = layout.match(/googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-\d+/g) ?? []
+    assert.deepEqual(loaders, [
+      'googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5099095840765882',
+    ])
+  })
+
+  it('keeps async loading and anonymous CORS on the loader', () => {
+    assert.match(
+      layout,
+      /<script\s+async\s+src="https:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-5099095840765882"\s+crossOrigin="anonymous"\s*\/>/,
+    )
   })
 })
