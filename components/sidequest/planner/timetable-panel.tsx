@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, GripVertical, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, GripVertical, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 
 import {
@@ -24,6 +24,16 @@ import { cn } from '@/lib/utils'
 import { useMinuteTick } from './ui'
 
 const PX_PER_HOUR = 64
+
+function findScrollParent(element: HTMLElement | null): HTMLElement | null {
+  let node = element?.parentElement ?? null
+  while (node) {
+    const { overflowY } = getComputedStyle(node)
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return node
+    node = node.parentElement
+  }
+  return null
+}
 
 interface TimetablePanelProps {
   notify: (message: string) => void
@@ -174,6 +184,16 @@ export function TimetablePanel({ notify, selectedDate, onSelectDate, onEditBlock
     onAddBlock({ date, start, mode: 'weekly' })
   }
 
+  const scrollToNow = () => {
+    const grid = dayBodyRef.current
+    if (!grid) return
+    const scroller = findScrollParent(grid)
+    if (!scroller) return
+    const offset = ((nowMinutes - settings.startHour * 60) / 60) * PX_PER_HOUR
+    const gridTop = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+    scroller.scrollTo({ top: Math.max(0, gridTop + offset - scroller.clientHeight * 0.45), behavior: 'smooth' })
+  }
+
   /* ------------------------------ day view ------------------------------- */
 
   const onDayClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -245,7 +265,7 @@ export function TimetablePanel({ notify, selectedDate, onSelectDate, onEditBlock
           onPointerCancel={endDrag}
           onClick={(event) => event.stopPropagation()}
           style={{ touchAction: 'none' }}
-          className="absolute right-0 top-0 flex size-6 cursor-grab items-center justify-center rounded-bl-lg bg-background/75 text-foreground active:cursor-grabbing"
+          className="absolute right-0 top-0 flex size-6 cursor-grab items-center justify-center rounded-bl-lg bg-background/75 text-foreground before:absolute before:-inset-3 before:content-[''] active:cursor-grabbing"
         >
           <GripVertical className="size-3.5" strokeWidth={2.6} aria-hidden="true" />
         </button>
@@ -372,7 +392,19 @@ export function TimetablePanel({ notify, selectedDate, onSelectDate, onEditBlock
           </div>
 
           <div className="sq-card-shadow rounded-card border-2 border-card-line/15 bg-card p-2">
-            <p className="px-2 pb-2 pt-1 text-[12.5px] font-extrabold">{formatDayTitle(selectedDate, today)}</p>
+            <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
+              <p className="min-w-0 truncate text-[12.5px] font-extrabold">{formatDayTitle(selectedDate, today)}</p>
+              {isToday && mode === 'day' && nowMinutes >= settings.startHour * 60 && nowMinutes <= settings.endHour * 60 ? (
+                <button
+                  type="button"
+                  onClick={scrollToNow}
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border-2 border-card-line/20 bg-card px-2.5 text-[11px] font-bold transition hover:bg-muted active:translate-y-px"
+                >
+                  <Clock className="size-3.5" strokeWidth={2.6} aria-hidden="true" />
+                  jump to now
+                </button>
+              ) : null}
+            </div>
             <div className="flex">
               <div className="relative w-14 shrink-0" style={{ height: gridHeight }} aria-hidden="true">
                 {hours.map((hour) => (

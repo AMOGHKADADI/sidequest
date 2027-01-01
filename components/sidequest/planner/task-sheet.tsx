@@ -290,7 +290,7 @@ function TaskSheetBody({ onClose, taskId, defaults, notify }: TaskSheetProps) {
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 min-[400px]:grid-cols-2">
           <div>
             <label htmlFor="task-repeat" className={FIELD_LABEL}>
               Repeat
