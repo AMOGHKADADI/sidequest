@@ -1,11 +1,12 @@
 'use client'
 
-import { ChartColumn, Check, Flag, House, Plus, User } from 'lucide-react'
+import { Check, Flag, House, ListTodo, Plus, User } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AdConsentManager } from '@/components/ads/ad-consent-manager'
 import type { AccountSummary } from '@/lib/auth/types'
 import { localDateKey } from '@/lib/sidequest/plan'
+import { collectPlannerReminders } from '@/lib/sidequest/planner'
 import { buildNudges, useSideQuest } from '@/lib/sidequest/store'
 import { cn } from '@/lib/utils'
 
@@ -17,16 +18,17 @@ import { EventsSheet, MoneySheet, NotesSheet } from './library-panels'
 import { Mascot } from './mascot'
 import { MeScreen } from './me-screen'
 import { Onboarding } from './onboarding'
+import { PlanScreen } from './planner/plan-screen'
 import { QuestsScreen } from './quests-screen'
 import { RecapScreen } from './recap-screen'
 import { SettingsSheet } from './settings-sheet'
 
-type Tab = 'home' | 'quests' | 'recap' | 'me'
+type Tab = 'home' | 'quests' | 'plan' | 'recap' | 'me'
 
 const NAV_ITEMS: { tab: Tab; label: string; icon: typeof House }[] = [
   { tab: 'home', label: 'Home', icon: House },
   { tab: 'quests', label: 'Quests', icon: Flag },
-  { tab: 'recap', label: 'Recap', icon: ChartColumn },
+  { tab: 'plan', label: 'Plan', icon: ListTodo },
   { tab: 'me', label: 'Me', icon: User },
 ]
 
@@ -86,6 +88,55 @@ export function SideQuestApp({ account }: { account: AccountSummary }) {
     const interval = window.setInterval(tick, 30_000)
     return () => window.clearInterval(interval)
   }, [hydrated, state])
+
+  // Task + timetable reminders: fire once per reminder while the app is open,
+  // as a browser notification when allowed and as an in-app toast otherwise.
+  useEffect(() => {
+    if (!hydrated || !state.onboarded) return
+    const tick = () => {
+      const now = new Date()
+      const due = collectPlannerReminders(state.planner, now)
+      if (due.length === 0) return
+      const today = localDateKey(now)
+      const fired: { day: string; keys: string[] } = { day: today, keys: [] }
+      try {
+        const raw = window.localStorage.getItem('sidequest.planner.reminders')
+        const parsed = raw ? (JSON.parse(raw) as { day?: unknown; keys?: unknown }) : null
+        if (parsed && parsed.day === today && Array.isArray(parsed.keys)) {
+          fired.keys = parsed.keys.filter((key): key is string => typeof key === 'string')
+        }
+      } catch {
+        // Storage unavailable — dedupe falls back to this mount only.
+      }
+      let changed = false
+      for (const reminder of due) {
+        if (fired.keys.includes(reminder.key)) continue
+        fired.keys.push(reminder.key)
+        changed = true
+        const body = `${reminder.title} — ${reminder.detail}`
+        let shown = false
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification('SideQuest reminder', { body })
+            shown = true
+          } catch {
+            // Some browsers require a service worker; fall through to the toast.
+          }
+        }
+        if (!shown) notify(`reminder: ${body}`)
+      }
+      if (changed) {
+        try {
+          window.localStorage.setItem('sidequest.planner.reminders', JSON.stringify(fired))
+        } catch {
+          // ignore
+        }
+      }
+    }
+    tick()
+    const interval = window.setInterval(tick, 20_000)
+    return () => window.clearInterval(interval)
+  }, [hydrated, state.onboarded, state.planner, notify])
 
   const changeTab = (next: Tab) => {
     setTab(next)
@@ -177,10 +228,13 @@ export function SideQuestApp({ account }: { account: AccountSummary }) {
                   onStartFocus={() => openFocus()}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onGoQuests={() => changeTab('quests')}
+                  onOpenPlan={() => changeTab('plan')}
                   notify={notify}
                 />
               ) : tab === 'quests' ? (
                 <QuestsScreen notify={notify} onCreateQuest={() => openCreate('quest')} onStartFocus={(label) => openFocus(label)} />
+              ) : tab === 'plan' ? (
+                <PlanScreen notify={notify} />
               ) : tab === 'recap' ? (
                 <RecapScreen notify={notify} />
               ) : (
@@ -190,6 +244,7 @@ export function SideQuestApp({ account }: { account: AccountSummary }) {
                   onOpenNotes={() => setNotesOpen(true)}
                   onOpenMoney={() => setMoneyOpen(true)}
                   onOpenEvents={() => setEventsOpen(true)}
+                  onOpenRecap={() => changeTab('recap')}
                   notify={notify}
                 />
               )}

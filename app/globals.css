@@ -37,6 +37,10 @@
   --color-coral-ink: var(--coral-ink);
   --color-paper-tone: var(--paper-tone);
   --color-paper-tone-ink: var(--paper-tone-ink);
+  --color-sky: var(--sky);
+  --color-sky-ink: var(--sky-ink);
+  --color-sun: var(--sun);
+  --color-sun-ink: var(--sun-ink);
 
   --color-sponsor-bg: var(--sponsor-bg);
   --color-sponsor-fg: var(--sponsor-fg);
@@ -92,6 +96,11 @@
   --paper-tone: #efece4;
   --paper-tone-ink: #121212;
 
+  --sky: #a9dcff;
+  --sky-ink: #121212;
+  --sun: #ffd166;
+  --sun-ink: #121212;
+
   --sponsor-bg: #121212;
   --sponsor-fg: #fbf8f1;
   --sponsor-muted: #b9b6ae;
@@ -124,6 +133,14 @@
   ::selection {
     background: var(--primary);
     color: var(--primary-foreground);
+  }
+  /* iOS Safari zooms the page in when a focused field renders under 16px, which breaks the layout on phones. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 }
 

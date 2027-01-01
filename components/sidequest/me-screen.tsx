@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays, Check, ChevronRight, Flame, Plus, Settings, StickyNote, Trash2, Wallet } from 'lucide-react'
+import { CalendarDays, ChartColumn, Check, ChevronRight, Flame, Plus, Settings, StickyNote, Trash2, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { DOMAIN_MAP, type DomainId } from '@/lib/sidequest/library'
@@ -31,10 +31,11 @@ interface MeScreenProps {
   onOpenNotes: () => void
   onOpenMoney: () => void
   onOpenEvents: () => void
+  onOpenRecap: () => void
   notify: (message: string) => void
 }
 
-export function MeScreen({ onOpenSettings, onOpenCreate, onOpenNotes, onOpenMoney, onOpenEvents, notify }: MeScreenProps) {
+export function MeScreen({ onOpenSettings, onOpenCreate, onOpenNotes, onOpenMoney, onOpenEvents, onOpenRecap, notify }: MeScreenProps) {
   const { state, actions } = useSideQuest()
   const [domainOpen, setDomainOpen] = useState<DomainId | null>(null)
   const [badgesOpen, setBadgesOpen] = useState(false)
@@ -337,10 +338,16 @@ export function MeScreen({ onOpenSettings, onOpenCreate, onOpenNotes, onOpenMone
       </section>
 
       {/* Library shortcuts */}
-      <section aria-label="Your library" className="mt-5 grid grid-cols-3 gap-2.5">
+      <section aria-label="Your library" className="mt-5 grid grid-cols-2 gap-2.5">
         <LibraryButton icon={<StickyNote className="size-5" aria-hidden="true" />} label="Notes" count={state.notes.length} onClick={onOpenNotes} />
         <LibraryButton icon={<Wallet className="size-5" aria-hidden="true" />} label="Money" count={state.money.length} onClick={onOpenMoney} />
         <LibraryButton icon={<CalendarDays className="size-5" aria-hidden="true" />} label="Events" count={state.events.length} onClick={onOpenEvents} />
+        <LibraryButton
+          icon={<ChartColumn className="size-5" aria-hidden="true" />}
+          label="Recap"
+          count={Object.keys(state.recapBestMoments).length}
+          onClick={onOpenRecap}
+        />
       </section>
 
       {/* Domain sheet */}
